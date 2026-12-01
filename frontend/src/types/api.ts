@@ -169,6 +169,8 @@ export interface UnpaidPurchaseSummary {
   supplierInvoiceNo: string | null;
   purchaseDate: string;
   totalAmount: string;
+  otherCostAmount?: string;
+  otherCostNote?: string | null;
   paidAmount: string;
   dueAmount: string;
   paymentStatus: "PAID" | "PARTIAL" | "DUE";
@@ -190,6 +192,8 @@ export interface PurchaseListItem {
   supplierInvoiceNo: string | null;
   purchaseDate: string;
   totalAmount: string;
+  otherCostAmount?: string;
+  otherCostNote?: string | null;
   paidAmount: string;
   dueAmount: string;
   paymentStatus: "PAID" | "PARTIAL" | "DUE";
@@ -218,6 +222,8 @@ export interface PurchaseDetail {
   supplierInvoiceNo: string | null;
   purchaseDate: string;
   totalAmount: string;
+  otherCostAmount?: string;
+  otherCostNote?: string | null;
   paidAmount: string;
   dueAmount: string;
   paymentStatus: "PAID" | "PARTIAL" | "DUE";
@@ -492,7 +498,7 @@ export interface ProfitVarianceReportResponse {
     totalRevenue: string;
     totalCostOfGoods: string;
     grossProfit: string;
-    grossMarginPct: number;
+    grossMarginPct: number | string;
     totalDiscount: string;
     singleRevenue: string;
     singleCount: number;
@@ -528,5 +534,77 @@ export interface ProfitVarianceReportResponse {
     bakiGiven: string;
     receiptCount: number;
     totalReceiptsCollected: string;
+  }>;
+}
+
+export interface BusinessReportsResponse {
+  totalPurchaseOtherCost: string;
+  productProfitRows: Array<{
+    productId: string;
+    productName: string;
+    productSku: string;
+    unitLabel: string;
+    qtySold: string;
+    revenue: string;
+    costOfGoods: string;
+    profit: string;
+    marginPct: string;
+  }>;
+  billWiseProfitRows: Array<{
+    saleId: string;
+    invoiceNo: string;
+    soldAt: string;
+    customerName: string;
+    defaultSaleMode: SaleMode;
+    itemCount: number;
+    discountAmount: string;
+    totalAmount: string;
+    costOfGoods: string;
+    profit: string;
+    marginPct: string;
+    paidAmount: string;
+    dueAmount: string;
+    paymentStatus: SalePaymentStatus;
+  }>;
+  purchaseRows: Array<{
+    purchaseId: string;
+    purchaseNo: string;
+    purchaseDate: string;
+    supplierName: string;
+    supplierInvoiceNo: string | null;
+    totalAmount: string;
+    otherCostAmount: string;
+    otherCostNote: string | null;
+    landedTotal: string;
+    paidAmount: string;
+    dueAmount: string;
+    paymentStatus: "PAID" | "PARTIAL" | "DUE";
+  }>;
+  customerDueRows: Array<{
+    customerId: string;
+    name: string;
+    phone: string | null;
+    customerType: CustomerType;
+    creditLimit: string | null;
+    currentDue: string;
+  }>;
+  supplierPayableRows: Array<{
+    supplierId: string;
+    name: string;
+    phone: string | null;
+    companyName: string | null;
+    currentPayable: string;
+  }>;
+  stockValuationRows: Array<{
+    productId: string;
+    name: string;
+    sku: string;
+    unitLabel: string;
+    currentStock: string;
+    reorderLevel: string;
+    weightedAvgCost: string;
+    stockValue: string;
+    retailValue: string;
+    isLowStock: boolean;
   }>;
 }

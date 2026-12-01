@@ -77,6 +77,8 @@ export async function listPurchases(query: ListPurchasesQuery) {
         supplierInvoiceNo: purchases.supplierInvoiceNo,
         purchaseDate: purchases.purchaseDate,
         totalAmount: purchases.totalAmount,
+        otherCostAmount: purchases.otherCostAmount,
+        otherCostNote: purchases.otherCostNote,
         paidAmount: purchases.paidAmount,
         dueAmount: purchases.dueAmount,
         paymentStatus: purchases.paymentStatus,
@@ -118,6 +120,8 @@ export async function getPurchaseById(purchaseId: string) {
       supplierInvoiceNo: purchases.supplierInvoiceNo,
       purchaseDate: purchases.purchaseDate,
       totalAmount: purchases.totalAmount,
+      otherCostAmount: purchases.otherCostAmount,
+      otherCostNote: purchases.otherCostNote,
       paidAmount: purchases.paidAmount,
       dueAmount: purchases.dueAmount,
       paymentStatus: purchases.paymentStatus,
@@ -313,6 +317,7 @@ export async function createPurchaseWithStockIn(
           ? "DUE"
           : "PARTIAL";
 
+      const otherCostDec = dec(input.otherCostAmount ?? 0);
       const purchaseNo = generateDocNo("PUR");
       const purchaseRows = await tx
         .insert(purchases)
@@ -322,6 +327,8 @@ export async function createPurchaseWithStockIn(
           supplierInvoiceNo: input.supplierInvoiceNo ?? null,
           purchaseDate: input.purchaseDate,
           totalAmount: totalDec.toFixed(2),
+          otherCostAmount: otherCostDec.toFixed(2),
+          otherCostNote: input.otherCostNote ?? null,
           paidAmount: paidDec.toFixed(2),
           dueAmount: dueDec.toFixed(2),
           paymentStatus,

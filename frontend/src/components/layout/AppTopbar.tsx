@@ -10,6 +10,8 @@ import {
   LogOut,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Shield,
   Sun,
@@ -20,6 +22,8 @@ import { getSearchableMenus } from "./navigation";
 
 interface AppTopbarProps {
   onOpenMobileNav: () => void;
+  desktopCollapsed?: boolean;
+  onToggleDesktopNav?: () => void;
 }
 
 const emptySubscribe = () => () => {};
@@ -31,7 +35,11 @@ function getGreetingSnapshot(): string {
   return "Good evening";
 }
 
-export function AppTopbar({ onOpenMobileNav }: AppTopbarProps) {
+export function AppTopbar({
+  onOpenMobileNav,
+  desktopCollapsed = false,
+  onToggleDesktopNav,
+}: AppTopbarProps) {
   const router = useRouter();
   const { user, hasPermission, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -139,6 +147,22 @@ export function AppTopbar({ onOpenMobileNav }: AppTopbarProps) {
       >
         <Menu className="size-4.5" />
       </button>
+
+      {onToggleDesktopNav && (
+        <button
+          type="button"
+          onClick={onToggleDesktopNav}
+          aria-label={desktopCollapsed ? "Expand navigation sidebar" : "Collapse navigation sidebar"}
+          title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="hidden lg:grid size-9 place-items-center rounded-lg border border-border/60 hover:bg-muted text-foreground"
+        >
+          {desktopCollapsed ? (
+            <PanelLeftOpen className="size-4" />
+          ) : (
+            <PanelLeftClose className="size-4" />
+          )}
+        </button>
+      )}
 
       <div className="min-w-0">
         <h1 className="text-sm font-bold tracking-tight text-foreground truncate">

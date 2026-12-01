@@ -294,7 +294,21 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
     expect(reportRes.status).toBe(200);
     expect(reportRes.body.data.variances.some((v: { saleId: string }) => v.saleId === saleId)).toBe(true);
 
-    // 6. Void Sale restores stock (17 -> 20) and reverses customer Baki due (1200 -> 0)
+    // 5b. Partial Return (1 of 3 units @ 600 -> stock 17->18, total 1700->1100, due 1200->600)
+    const saleItemId = saleRes.body.data.items[0].id as string;
+    const returnRes = await request(app)
+      .post(`/api/v1/sales/${saleId}/return`)
+      .set("Authorization", `Bearer ${staffToken}`)
+      .send({
+        reason: "Customer returned 1 unit",
+        items: [{ saleItemId, returnQty: 1 }],
+      });
+    expect(returnRes.status).toBe(200);
+    expect(returnRes.body.data.totalAmount).toBe("1100.00");
+    expect(returnRes.body.data.dueAmount).toBe("600.00");
+    expect(returnRes.body.data.items[0].qty).toBe("2.000");
+
+    // 6. Void Sale restores stock (18 -> 20) and reverses customer Baki due (600 -> 0)
     const voidRes = await request(app)
       .post(`/api/v1/sales/${saleId}/void`)
       .set("Authorization", `Bearer ${ownerToken}`)

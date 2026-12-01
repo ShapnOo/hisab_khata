@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Printer, ReceiptText, RotateCcw } from "lucide-react";
+import { Ban, FileDown, Printer, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/FormField";
@@ -72,42 +72,45 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
     window.print();
   };
 
+  const hasDiscount = sale ? Number(sale.discountAmount) > 0.005 : false;
+  const dueNum = sale ? Number(sale.dueAmount) : 0;
+
   return (
     <NativeModal
       open={Boolean(saleId)}
       onClose={handleClose}
       title={sale ? `Invoice ${sale.invoiceNo}` : "Sales Invoice"}
-      subtitle={sale ? `${sale.customerName} • ${formatDateTime(sale.createdAt)}` : undefined}
-      maxWidthClass="max-w-5xl"
+      subtitle={sale ? `${sale.customerName} · ${formatDateTime(sale.createdAt)}` : undefined}
+      maxWidthClass="max-w-4xl"
     >
       {isLoading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Loading invoice details...</div>
+        <div className="py-12 text-center text-sm text-muted-foreground">Loading invoice...</div>
       ) : error || !sale ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error instanceof ApiClientError ? error.message : "Unable to load invoice details."}
+          {error instanceof ApiClientError ? error.message : "Unable to load invoice."}
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Printable Invoice Area */}
-          <div className="printable-invoice space-y-5 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
-            {/* Invoice Header */}
-            <div className="flex flex-col gap-4 border-b border-border/70 pb-4 sm:flex-row sm:items-start sm:justify-between">
+          {/* Clean, Classy Printable Paper Invoice */}
+          <div className="printable-invoice rounded-xl border border-border/70 bg-white p-6 sm:p-8 text-slate-900 shadow-2xs space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900/10 pb-5">
               <div className="space-y-1.5">
-                <BrandLogo size="md" showTagline />
-                <p className="text-xs text-muted-foreground">
-                  Wholesale &amp; Retail Inventory Billing • Dhaka, Bangladesh
+                <BrandLogo size="md" />
+                <p className="text-xs text-slate-500">
+                  Dhaka, Bangladesh · Inventory &amp; Wholesale/Retail Billing
                 </p>
               </div>
-              <div className="space-y-1 text-left sm:text-right">
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Sales Invoice
+
+              <div className="sm:text-right space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                  Invoice
                 </div>
-                <div className="font-mono text-lg font-bold text-foreground">{sale.invoiceNo}</div>
-                <div className="text-xs text-muted-foreground">{formatDateTime(sale.createdAt)}</div>
-                <div className="flex flex-wrap gap-1.5 pt-1 sm:justify-end">
-                  <Badge variant={sale.defaultSaleMode === "BULK" ? "info" : "neutral"}>
-                    {sale.defaultSaleMode === "BULK" ? "Wholesale" : "Single"}
-                  </Badge>
+                <div className="font-mono text-xl font-black tracking-tight text-slate-900">
+                  {sale.invoiceNo}
+                </div>
+                <div className="text-xs text-slate-500">{formatDateTime(sale.createdAt)}</div>
+                <div className="flex flex-wrap sm:justify-end gap-1.5 pt-1">
                   <Badge
                     variant={
                       sale.paymentStatus === "PAID"
@@ -119,208 +122,174 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
                   >
                     {sale.paymentStatus}
                   </Badge>
-                  <Badge variant={sale.status === "COMPLETED" ? "success" : "destructive"}>
-                    {sale.status}
-                  </Badge>
+                  {sale.status === "VOIDED" && <Badge variant="destructive">VOIDED</Badge>}
                 </div>
               </div>
             </div>
 
-            {/* Customer & Billing Metadata */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Customer
+            {/* Void Banner if Voided */}
+            {sale.status === "VOIDED" && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+                <strong>VOIDED:</strong> {sale.voidReason || "Invoice voided"}
+                {sale.voidedAt ? ` · ${formatDateTime(sale.voidedAt)}` : ""}
+              </div>
+            )}
+
+            {/* Bill To & Invoice Info */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Bill To
                 </div>
-                <div className="mt-1 text-sm font-semibold text-foreground">{sale.customerName}</div>
-                <div className="text-xs text-muted-foreground">
-                  {sale.customerPhone || "No phone"} • {sale.customerType}
-                </div>
+                <div className="text-sm font-bold text-slate-900">{sale.customerName}</div>
+                {sale.customerPhone && <div className="text-slate-600">{sale.customerPhone}</div>}
                 {sale.customerAddress && (
-                  <div className="mt-0.5 text-xs text-muted-foreground">{sale.customerAddress}</div>
+                  <div className="text-slate-500">{sale.customerAddress}</div>
                 )}
               </div>
 
-              <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Invoice Total
+              <div className="space-y-1 sm:text-right">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Invoice Summary
                 </div>
-                <div className="mt-1 text-xl font-bold text-primary">
-                  {formatCurrency(sale.totalAmount)}
+                <div className="text-slate-600">
+                  Sale Type:{" "}
+                  <span className="font-semibold text-slate-900">
+                    {sale.defaultSaleMode === "BULK" ? "Wholesale" : "Single Retail"}
+                  </span>
                 </div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  Paid: <span className="font-semibold text-success">{formatCurrency(sale.paidAmount)}</span>{" "}
-                  • Due:{" "}
+                <div className="text-slate-600">
+                  Billed By:{" "}
+                  <span className="font-semibold text-slate-900">
+                    {sale.createdByName || "Staff"}
+                  </span>
+                </div>
+                <div className="text-slate-600">
+                  Items: <span className="font-semibold text-slate-900">{sale.items.length}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Clean Line Items Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-y border-slate-200 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-3 w-10">#</th>
+                    <th className="py-2.5 px-3">Item Description</th>
+                    <th className="py-2.5 px-3 text-right">Qty</th>
+                    <th className="py-2.5 px-3 text-right">Unit Price</th>
+                    <th className="py-2.5 px-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sale.items.map((item, idx) => (
+                    <tr key={item.id}>
+                      <td className="py-3 px-3 font-mono text-slate-400">{idx + 1}</td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900">{item.productName}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {item.productSku}
+                          {item.productNameBn ? ` · ${item.productNameBn}` : ""}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-slate-700">
+                        {Number(item.qty).toLocaleString()} {item.unitLabel}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-slate-700">
+                        {formatCurrency(item.unitPrice)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
+                        {formatCurrency(item.lineTotal)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Notes / Payments + Totals */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 pt-2">
+              <div className="sm:col-span-7 space-y-3 text-xs">
+                {sale.payments.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Payments Received
+                    </div>
+                    <div className="space-y-1">
+                      {sale.payments.map((p) => (
+                        <div
+                          key={p.allocationId}
+                          className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-1.5 text-[11px]"
+                        >
+                          <span className="font-mono text-slate-700">
+                            {p.receiptNo} · {p.paymentMethod}
+                          </span>
+                          <span className="font-mono font-semibold text-slate-900">
+                            {formatCurrency(p.allocatedAmount)}
+                            {p.status === "VOIDED" ? " (VOIDED)" : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {sale.notes && (
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Notes
+                    </div>
+                    <p className="text-slate-600 whitespace-pre-line">{sale.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-5 space-y-2 text-xs">
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span className="font-mono">{formatCurrency(sale.subtotalAmount)}</span>
+                </div>
+                {hasDiscount && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Discount</span>
+                    <span className="font-mono">-{formatCurrency(sale.discountAmount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
+                  <span>Total</span>
+                  <span className="font-mono">{formatCurrency(sale.totalAmount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Paid</span>
+                  <span className="font-mono font-semibold text-emerald-700">
+                    {formatCurrency(sale.paidAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-slate-100 pt-1.5 font-semibold">
+                  <span className="text-slate-700">Balance Due</span>
                   <span
-                    className={
-                      Number(sale.dueAmount) > 0
-                        ? "font-semibold text-destructive"
-                        : "font-medium text-foreground"
-                    }
+                    className={`font-mono ${dueNum > 0 ? "text-red-600 font-bold" : "text-slate-900"}`}
                   >
                     {formatCurrency(sale.dueAmount)}
                   </span>
                 </div>
               </div>
-
-              <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Cashier &amp; Audit
-                </div>
-                <div className="mt-1 text-sm font-medium text-foreground">
-                  Billed by {sale.createdByName || "System"}
-                </div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {sale.creditLimitOverridden ? "Credit limit override applied" : "Standard credit check"}
-                </div>
-              </div>
             </div>
 
-            {sale.status === "VOIDED" && (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                <span className="font-semibold">VOIDED:</span> {sale.voidReason || "No reason recorded"}
-                {sale.voidedAt ? ` (${formatDateTime(sale.voidedAt)})` : ""}
-              </div>
-            )}
-
-            {sale.notes && (
-              <div className="rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5 text-xs text-muted-foreground">
-                <span className="font-semibold text-foreground">Notes:</span> {sale.notes}
-              </div>
-            )}
-
-            {/* Line Items */}
-            <div>
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Sold Items ({sale.items.length})
-              </div>
-              <div className="overflow-x-auto rounded-xl border border-border/70">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-3.5 py-2.5">Product</th>
-                      <th className="px-3.5 py-2.5">Mode</th>
-                      <th className="px-3.5 py-2.5 text-right">Qty</th>
-                      <th className="px-3.5 py-2.5 text-right">Suggested</th>
-                      <th className="px-3.5 py-2.5 text-right">Sold Rate</th>
-                      <th className="px-3.5 py-2.5 text-right">Line Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {sale.items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="px-3.5 py-2.5">
-                          <div className="font-medium text-foreground">{item.productName}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {item.productSku}
-                            {item.productNameBn ? ` • ${item.productNameBn}` : ""}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <Badge variant={item.saleMode === "BULK" ? "info" : "neutral"}>
-                            {item.saleMode === "BULK" ? "Wholesale" : "Single"}
-                          </Badge>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                          {Number(item.qty).toLocaleString()} {item.unitLabel}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono text-xs text-muted-foreground">
-                          {formatCurrency(item.suggestedPriceSnapshot)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                          <div className="font-semibold text-foreground">
-                            {formatCurrency(item.unitPrice)}
-                          </div>
-                          {item.isBelowSuggested && (
-                            <span className="text-[10px] font-medium text-warning">
-                              Below suggested
-                            </span>
-                          )}
-                          {item.isBelowCost && (
-                            <span className="ml-1 text-[10px] font-semibold text-destructive">
-                              • Below cost
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-foreground">
-                          {formatCurrency(item.lineTotal)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Totals & Payments */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Print Signature & Thank You Footer */}
+            <div className="grid grid-cols-2 gap-8 border-t border-slate-200 pt-8 text-[11px] text-slate-400">
               <div>
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  <ReceiptText className="h-3.5 w-3.5" />
-                  Linked Customer Receipts ({sale.payments.length})
-                </div>
-                {sale.payments.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-xs text-muted-foreground">
-                    No receipts allocated yet (full Baki due).
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto rounded-xl border border-border/70">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-border/70 bg-muted/40 uppercase text-muted-foreground">
-                        <tr>
-                          <th className="px-3 py-2">Receipt</th>
-                          <th className="px-3 py-2">Method</th>
-                          <th className="px-3 py-2 text-right">Amount</th>
-                          <th className="px-3 py-2 text-right">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/60">
-                        {sale.payments.map((p) => (
-                          <tr key={p.allocationId}>
-                            <td className="px-3 py-2 font-mono font-medium">{p.receiptNo}</td>
-                            <td className="px-3 py-2">{p.paymentMethod}</td>
-                            <td className="px-3 py-2 text-right font-mono font-semibold">
-                              {formatCurrency(p.allocatedAmount)}
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              <Badge variant={p.status === "COMPLETED" ? "success" : "destructive"}>
-                                {p.status}
-                              </Badge>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <div className="w-40 border-b border-slate-300 pb-6" />
+                <div className="mt-1.5 font-medium text-slate-500">Customer Signature</div>
               </div>
-
-              <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-mono font-medium">{formatCurrency(sale.subtotalAmount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Discount</span>
-                  <span className="font-mono font-medium">-{formatCurrency(sale.discountAmount)}</span>
-                </div>
-                <div className="flex justify-between border-t border-border/70 pt-2 text-base font-bold">
-                  <span>Net Total</span>
-                  <span className="font-mono text-primary">{formatCurrency(sale.totalAmount)}</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Paid Amount</span>
-                  <span className="font-mono font-semibold text-success">
-                    {formatCurrency(sale.paidAmount)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Baki Due</span>
-                  <span className="font-mono font-semibold text-destructive">
-                    {formatCurrency(sale.dueAmount)}
-                  </span>
-                </div>
+              <div className="flex flex-col items-end">
+                <div className="w-40 border-b border-slate-300 pb-6" />
+                <div className="mt-1.5 font-medium text-slate-500">Authorized Signature</div>
               </div>
+            </div>
+            <div className="text-center text-[11px] text-slate-400 pt-1">
+              Thank you for your business!
             </div>
           </div>
 
@@ -392,7 +361,11 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
                 </Button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={handlePrint}>
+                <FileDown className="h-4 w-4" />
+                Save PDF
+              </Button>
               <Button variant="outline" size="sm" onClick={handlePrint}>
                 <Printer className="h-4 w-4" />
                 Print Invoice
@@ -404,6 +377,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
           </div>
         </div>
       )}
+
       <SaleReturnModal
         open={returnModalOpen}
         initialSaleId={saleId}

@@ -22,9 +22,14 @@ const MENU_STORAGE_KEY = "hk_sidebar_menus";
 interface AppSidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  desktopCollapsed?: boolean;
 }
 
-export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
+export function AppSidebar({
+  mobileOpen,
+  onCloseMobile,
+  desktopCollapsed = false,
+}: AppSidebarProps) {
   const pathname = usePathname();
   const { hasPermission, logout } = useAuth();
   const scrollRef = useRef<HTMLElement>(null);
@@ -273,7 +278,9 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
   return (
     <>
       {/* Desktop Sticky Rail */}
-      <div className="hidden lg:block h-screen sticky top-0 shrink-0">{sidebarContent}</div>
+      {!desktopCollapsed && (
+        <div className="hidden lg:block h-screen sticky top-0 shrink-0">{sidebarContent}</div>
+      )}
 
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (

@@ -293,27 +293,27 @@ export default function PosPage() {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+    <div className="lg:h-[calc(100dvh-5.75rem)] flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 flex-1 min-h-0">
         {/* LEFT PANE: Current Sale & Checkout */}
-        <Card className="xl:col-span-6 flex flex-col">
-          <CardContent className="flex flex-1 flex-col gap-3 pt-4 pb-4">
+        <Card className="lg:col-span-7 flex flex-col min-h-0">
+          <CardContent className="flex flex-1 flex-col min-h-0 gap-2.5 pt-3.5 pb-3.5">
             {/* Top Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5 shrink-0">
               <div>
-                <div className="flex items-center gap-2">
-                  <ShoppingCart className="size-4 text-primary" />
-                  <h1 className="text-sm font-extrabold text-foreground">Current Sale</h1>
+                <div className="flex items-center gap-1.5">
+                  <ShoppingCart className="size-3.5 text-primary" />
+                  <h1 className="text-xs font-extrabold text-foreground">Current Sale</h1>
                   <Badge variant={defaultMode === "BULK" ? "warning" : "primary"}>
                     {defaultMode === "BULK" ? "Wholesale" : "Single"}
                   </Badge>
                 </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                <div className="mt-0.5 text-[10px] text-muted-foreground">
                   {totalQty} qty · {cart.length} {cart.length === 1 ? "line" : "lines"}
                   {selectedCustomer && (
                     <>
                       {" "}
-                      · <UserCheck className="inline size-3" /> {selectedCustomer.name}
+                      · <UserCheck className="inline size-2.5" /> {selectedCustomer.name}
                     </>
                   )}
                 </div>
@@ -325,7 +325,7 @@ export default function PosPage() {
                   <button
                     type="button"
                     onClick={() => handleGlobalModeSwitch("SINGLE")}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    className={`rounded-md px-2 py-1 text-[10px] font-bold transition-colors ${
                       defaultMode === "SINGLE"
                         ? "bg-primary text-primary-foreground shadow-2xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -336,7 +336,7 @@ export default function PosPage() {
                   <button
                     type="button"
                     onClick={() => handleGlobalModeSwitch("BULK")}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    className={`rounded-md px-2 py-1 text-[10px] font-bold transition-colors ${
                       defaultMode === "BULK"
                         ? "bg-amber-500 text-white shadow-2xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -352,7 +352,7 @@ export default function PosPage() {
                   size="xs"
                   onClick={() => setReturnModalOpen(true)}
                 >
-                  <RotateCcw className="size-3.5" />
+                  <RotateCcw className="size-3" />
                   Return by Invoice
                 </Button>
               </div>
@@ -408,8 +408,8 @@ export default function PosPage() {
             />
 
             {/* Totals & Actions Footer */}
-            <div className="mt-auto space-y-3 border-t border-border/70 pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <div className="mt-auto shrink-0 space-y-2 border-t border-border/70 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                 <span>
                   Sub: <strong className="font-mono text-foreground">{formatCurrency(subtotal)}</strong>
                   {" · "}
@@ -428,52 +428,52 @@ export default function PosPage() {
               </div>
 
               <div className="flex items-baseline justify-between">
-                <span className="text-sm font-extrabold text-foreground">Grand Total</span>
-                <span className="font-mono text-2xl font-black text-foreground">
+                <span className="text-xs font-extrabold text-foreground">Grand Total</span>
+                <span className="font-mono text-xl font-black text-foreground">
                   {formatCurrency(netTotal)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
-                  size="lg"
+                  size="md"
                   disabled={cart.length === 0 || hasStockIssues}
                   onClick={() => {
                     setSubmitError(null);
                     setPayModalOpen(true);
                   }}
                 >
-                  <Banknote className="size-4" />
+                  <Banknote className="size-3.5" />
                   Pay &amp; Checkout (F9)
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  size="lg"
+                  size="md"
                   disabled={cart.length === 0}
                   onClick={handleClearCart}
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/25"
                 >
-                  <Trash2 className="size-4" />
+                  <Trash2 className="size-3.5" />
                   Clear Sale
                 </Button>
               </div>
 
               {/* Compact Keyboard Shortcuts Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 rounded-xl bg-muted/35 px-3 py-2 text-[10px] text-muted-foreground">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-1 rounded-lg bg-muted/35 px-2.5 py-1.5 text-[10px] text-muted-foreground">
                 <div><strong className="font-mono text-foreground">F2</strong> Scan focus</div>
                 <div><strong className="font-mono text-foreground">F9</strong> Pay &amp; print</div>
                 <div><strong className="font-mono text-foreground">Alt+M</strong> Single / Bulk</div>
-                <div><strong className="font-mono text-foreground">Enter</strong> Quick add scan</div>
+                <div><strong className="font-mono text-foreground">Enter</strong> Quick add</div>
               </div>
             </div>
           </CardContent>
         </Card>
 
         {/* RIGHT PANE: Product Catalog & Category Pills */}
-        <Card className="xl:col-span-6 flex flex-col">
-          <CardContent className="flex flex-1 flex-col pt-4 pb-4">
+        <Card className="lg:col-span-5 flex flex-col min-h-0">
+          <CardContent className="flex flex-1 flex-col min-h-0 pt-3.5 pb-3.5">
             <PosCatalogPane
               products={products}
               categories={categories}

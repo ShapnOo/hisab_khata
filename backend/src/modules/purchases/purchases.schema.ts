@@ -56,6 +56,14 @@ export const createPurchaseSchema = z
     supplierId: z.string().uuid("Valid supplier is required"),
     purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format"),
     supplierInvoiceNo: z.string().trim().max(100).optional().nullable(),
+    otherCostAmount: z.coerce
+      .number()
+      .finite()
+      .min(0, "Other costing cannot be negative")
+      .max(99_999_999)
+      .optional()
+      .default(0),
+    otherCostNote: z.string().trim().max(255).optional().nullable(),
     paidAmount: z.coerce.number().finite().min(0).max(99_999_999).optional().default(0),
     paymentMethod: z
       .enum(["CASH", "BKASH", "NAGAD", "BANK", "CARD"])

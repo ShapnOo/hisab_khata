@@ -5,6 +5,7 @@ import {
   customerPayments,
   customers,
   products,
+  purchases,
   saleItems,
   sales,
   supplierPayments,
@@ -336,5 +337,237 @@ export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
       variancePerUnit: dec(v.soldPrice).minus(dec(v.suggestedPrice)).toFixed(2),
     })),
     staffCollections: Array.from(staffMap.values()),
+  };
+}
+
+export async function getBusinessReports(query: ProfitVarianceQuery) {
+  const saleConditions = [eq(sales.status, "COMPLETED")];
+  if (query.from) {
+    saleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+  }
+  if (query.to) {
+    saleConditions.push(lte(sales.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
+  }
+  if (query.saleMode) {
+    saleConditions.push(eq(sales.defaultSaleMode, query.saleMode));
+  }
+
+  const purchaseConditions = [eq(purchases.status, "COMPLETED")];
+  if (query.from) {
+    purchaseConditions.push(gte(purchases.purchaseDate, query.from));
+  }
+  if (query.to) {
+    purchaseConditions.push(lte(purchases.purchaseDate, query.to));
+  }
+
+  const [
+    productProfitRaw,
+    billWiseRaw,
+    purchaseRows,
+    customerDueRows,
+    supplierPayableRows,
+    stockRows,
+  ] = await Promise.all([
+    // 1. Product-wise P&L
+    db
+      .select({
+        productId: products.id,
+        productName: products.name,
+        productSku: products.sku,
+        unitLabel: products.unitLabel,
+        qtySold: sql<string>`COALESCE(SUM(${saleItems.qty}), 0)`,
+        revenue: sql<string>`COALESCE(SUM(${saleItems.lineTotal}), 0)`,
+        costOfGoods: sql<string>`COALESCE(SUM(${saleItems.qty} * ${saleItems.unitCostSnapshot}), 0)`,
+      })
+      .from(saleItems)
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .innerJoin(products, eq(saleItems.productId, products.id))
+      .where(and(...saleConditions))
+      .groupBy(products.id, products.name, products.sku, products.unitLabel)
+      .orderBy(desc(sql`COALESCE(SUM(${saleItems.lineTotal}), 0)`)),
+
+    // 2. Bill-wise P&L + Sales Register
+    db
+      .select({
+        saleId: sales.id,
+        invoiceNo: sales.invoiceNo,
+        soldAt: sales.createdAt,
+        customerName: customers.name,
+        defaultSaleMode: sales.defaultSaleMode,
+        discountAmount: sales.discountAmount,
+        totalAmount: sales.totalAmount,
+        paidAmount: sales.paidAmount,
+        dueAmount: sales.dueAmount,
+        paymentStatus: sales.paymentStatus,
+        itemCount: sql<number>`COUNT(${saleItems.id})::int`,
+        costOfGoods: sql<string>`COALESCE(SUM(${saleItems.qty} * ${saleItems.unitCostSnapshot}), 0)`,
+      })
+      .from(sales)
+      .innerJoin(customers, eq(sales.customerId, customers.id))
+      .leftJoin(saleItems, eq(sales.id, saleItems.saleId))
+      .where(and(...saleConditions))
+      .groupBy(
+        sales.id,
+        sales.invoiceNo,
+        sales.createdAt,
+        customers.name,
+        sales.defaultSaleMode,
+        sales.discountAmount,
+        sales.totalAmount,
+        sales.paidAmount,
+        sales.dueAmount,
+        sales.paymentStatus,
+      )
+      .orderBy(desc(sales.createdAt))
+      .limit(200),
+
+    // 3. Purchase (Stock-In) Register
+    db
+      .select({
+        purchaseId: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        purchaseDate: purchases.purchaseDate,
+        supplierName: suppliers.name,
+        supplierInvoiceNo: purchases.supplierInvoiceNo,
+        totalAmount: purchases.totalAmount,
+        otherCostAmount: purchases.otherCostAmount,
+        otherCostNote: purchases.otherCostNote,
+        paidAmount: purchases.paidAmount,
+        dueAmount: purchases.dueAmount,
+        paymentStatus: purchases.paymentStatus,
+      })
+      .from(purchases)
+      .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+      .where(and(...purchaseConditions))
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
+      .limit(200),
+
+    // 4. Customer Baki Due Report
+    db
+      .select({
+        customerId: customers.id,
+        name: customers.name,
+        phone: customers.phone,
+        customerType: customers.customerType,
+        creditLimit: customers.creditLimit,
+        currentDue: customers.currentDue,
+      })
+      .from(customers)
+      .where(and(eq(customers.isActive, true), sql`${customers.currentDue} > 0`))
+      .orderBy(desc(customers.currentDue)),
+
+    // 5. Supplier Payable Report
+    db
+      .select({
+        supplierId: suppliers.id,
+        name: suppliers.name,
+        phone: suppliers.phone,
+        companyName: suppliers.companyName,
+        currentPayable: suppliers.currentPayable,
+      })
+      .from(suppliers)
+      .where(and(eq(suppliers.isActive, true), sql`${suppliers.currentPayable} > 0`))
+      .orderBy(desc(suppliers.currentPayable)),
+
+    // 6. Stock Valuation Report
+    db
+      .select({
+        productId: products.id,
+        name: products.name,
+        sku: products.sku,
+        unitLabel: products.unitLabel,
+        currentStock: products.currentStock,
+        reorderLevel: products.reorderLevel,
+        weightedAvgCost: products.weightedAvgCost,
+        suggestedSinglePrice: products.suggestedSinglePrice,
+      })
+      .from(products)
+      .where(and(isNull(products.deletedAt), eq(products.isActive, true)))
+      .orderBy(asc(products.name)),
+  ]);
+
+  const productProfitRows = productProfitRaw.map((r) => {
+    const rev = dec(r.revenue);
+    const cogs = dec(r.costOfGoods);
+    const profit = rev.minus(cogs);
+    const marginPct = rev.greaterThan(0)
+      ? profit.div(rev).mul(100).toDecimalPlaces(2).toFixed(2)
+      : "0.00";
+    return {
+      productId: r.productId,
+      productName: r.productName,
+      productSku: r.productSku,
+      unitLabel: r.unitLabel,
+      qtySold: r.qtySold,
+      revenue: toMoneyString(rev),
+      costOfGoods: toMoneyString(cogs),
+      profit: toMoneyString(profit),
+      marginPct,
+    };
+  });
+
+  const billWiseProfitRows = billWiseRaw.map((b) => {
+    const total = dec(b.totalAmount);
+    const cogs = dec(b.costOfGoods);
+    const profit = total.minus(cogs);
+    const marginPct = total.greaterThan(0)
+      ? profit.div(total).mul(100).toDecimalPlaces(2).toFixed(2)
+      : "0.00";
+    return {
+      saleId: b.saleId,
+      invoiceNo: b.invoiceNo,
+      soldAt: b.soldAt,
+      customerName: b.customerName,
+      defaultSaleMode: b.defaultSaleMode,
+      itemCount: b.itemCount,
+      discountAmount: b.discountAmount,
+      totalAmount: b.totalAmount,
+      costOfGoods: toMoneyString(cogs),
+      profit: toMoneyString(profit),
+      marginPct,
+      paidAmount: b.paidAmount,
+      dueAmount: b.dueAmount,
+      paymentStatus: b.paymentStatus,
+    };
+  });
+
+  const stockValuationRows = stockRows.map((p) => {
+    const qty = dec(p.currentStock);
+    const avgCost = dec(p.weightedAvgCost);
+    const singlePrice = dec(p.suggestedSinglePrice);
+    const stockValue = qty.mul(avgCost);
+    const retailValue = qty.mul(singlePrice);
+    return {
+      productId: p.productId,
+      name: p.name,
+      sku: p.sku,
+      unitLabel: p.unitLabel,
+      currentStock: p.currentStock,
+      reorderLevel: p.reorderLevel,
+      weightedAvgCost: p.weightedAvgCost,
+      stockValue: toMoneyString(stockValue),
+      retailValue: toMoneyString(retailValue),
+      isLowStock: qty.lessThanOrEqualTo(dec(p.reorderLevel)),
+    };
+  });
+
+  let totalPurchaseOtherCostDec = dec(0);
+  const purchaseRowsWithLanded = purchaseRows.map((p) => {
+    const otherDec = dec(p.otherCostAmount);
+    totalPurchaseOtherCostDec = totalPurchaseOtherCostDec.plus(otherDec);
+    return {
+      ...p,
+      landedTotal: toMoneyString(dec(p.totalAmount).plus(otherDec)),
+    };
+  });
+
+  return {
+    totalPurchaseOtherCost: toMoneyString(totalPurchaseOtherCostDec),
+    productProfitRows,
+    billWiseProfitRows,
+    purchaseRows: purchaseRowsWithLanded,
+    customerDueRows,
+    supplierPayableRows,
+    stockValuationRows,
   };
 }

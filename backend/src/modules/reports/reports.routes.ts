@@ -7,6 +7,7 @@ import { authenticateMiddleware } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import {
+  businessReportsHandler,
   dashboardSummaryHandler,
   profitVarianceReportHandler,
 } from "./reports.controller.js";
@@ -51,4 +52,12 @@ reportsRouter.get(
   authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
   validateRequest({ query: profitVarianceQuerySchema }),
   asyncHandler(profitVarianceReportHandler),
+);
+
+reportsRouter.get(
+  "/business",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
+  validateRequest({ query: profitVarianceQuerySchema }),
+  asyncHandler(businessReportsHandler),
 );

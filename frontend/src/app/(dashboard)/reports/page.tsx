@@ -1,21 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   BarChart3,
-  DollarSign,
+  FileDown,
+  Printer,
   RotateCcw,
-  TrendingUp,
-  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Card, CardContent } from "@/components/ui/Card";
 import { Select } from "@/components/ui/FormField";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { DatePicker } from "@/components/shared/DatePicker";
-import { KpiStatGrid, type KpiStatItem } from "@/components/shared/KpiStatGrid";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
@@ -23,16 +21,38 @@ import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { reportsService } from "@/services";
 import type { SaleMode } from "@/types/api";
 
+type ReportTab =
+  | "pnl"
+  | "bill_pnl"
+  | "sales"
+  | "purchases"
+  | "customer_baki"
+  | "supplier_payables"
+  | "stock"
+  | "variance";
+
+const TABS: Array<{ id: ReportTab; label: string; title: string }> = [
+  { id: "pnl", label: "Profit / Loss", title: "Profit & Loss Statement" },
+  { id: "bill_pnl", label: "Bill-Wise P&L", title: "Bill-Wise Profit & Loss Report" },
+  { id: "sales", label: "Sale Report", title: "Sales Register Report" },
+  { id: "purchases", label: "Purchase Report", title: "Purchase (Stock-In) Report" },
+  { id: "customer_baki", label: "Customer Baki", title: "Customer Baki Receivables Report" },
+  { id: "supplier_payables", label: "Supplier Payables", title: "Supplier Payables Report" },
+  { id: "stock", label: "Stock Valuation", title: "Inventory Stock Valuation Report" },
+  { id: "variance", label: "Price Variance & Staff", title: "Price Variance & Staff Collections" },
+];
+
 export default function ReportsPage() {
   const { hasPermission } = useAuth();
   const canViewProfit = hasPermission("reports:view_profit");
 
+  const [activeTab, setActiveTab] = useState<ReportTab>("pnl");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [saleMode, setSaleMode] = useState<SaleMode | "">("");
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
-  const { data: report, isLoading } = useQuery({
+  const profitQuery = useQuery({
     queryKey: ["profit-variance-report", fromDate, toDate, saleMode],
     queryFn: () =>
       reportsService.getProfitVariance({
@@ -43,266 +63,838 @@ export default function ReportsPage() {
     enabled: canViewProfit,
   });
 
+  const businessQuery = useQuery({
+    queryKey: ["business-reports", fromDate, toDate, saleMode],
+    queryFn: () =>
+      reportsService.getBusinessReports({
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        saleMode,
+      }),
+    enabled: canViewProfit,
+  });
+
+  const activeTabMeta = TABS.find((t) => t.id === activeTab)!;
+
+  const totals = useMemo(() => {
+    const b = businessQuery.data;
+    if (!b) return null;
+    const sumField = <T,>(rows: T[], getter: (r: T) => string | number) =>
+      rows.reduce((acc, r) => acc + Number(getter(r) || 0), 0);
+
+    return {
+      prodRev: sumField(b.productProfitRows, (r) => r.revenue),
+      prodCogs: sumField(b.productProfitRows, (r) => r.costOfGoods),
+      prodProfit: sumField(b.productProfitRows, (r) => r.profit),
+      billTotal: sumField(b.billWiseProfitRows, (r) => r.totalAmount),
+      billCogs: sumField(b.billWiseProfitRows, (r) => r.costOfGoods),
+      billProfit: sumField(b.billWiseProfitRows, (r) => r.profit),
+      billPaid: sumField(b.billWiseProfitRows, (r) => r.paidAmount),
+      billDue: sumField(b.billWiseProfitRows, (r) => r.dueAmount),
+      billDisc: sumField(b.billWiseProfitRows, (r) => r.discountAmount),
+      purTotal: sumField(b.purchaseRows, (r) => r.totalAmount),
+      purPaid: sumField(b.purchaseRows, (r) => r.paidAmount),
+      purDue: sumField(b.purchaseRows, (r) => r.dueAmount),
+      custDue: sumField(b.customerDueRows, (r) => r.currentDue),
+      supPayable: sumField(b.supplierPayableRows, (r) => r.currentPayable),
+      stockVal: sumField(b.stockValuationRows, (r) => r.stockValue),
+      retailVal: sumField(b.stockValuationRows, (r) => r.retailValue),
+    };
+  }, [businessQuery.data]);
+
   if (!canViewProfit) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4">
         <PageHeader
-          title="Profit & Price Variance"
-          subtitle="Gross margin, Single vs. Wholesale split, and manual unit price override analytics."
+          title="Business Reports"
+          subtitle="Profit & Loss, Bill-Wise P&L, Sales, Purchases, Baki, and Stock Valuation."
           icon={BarChart3}
         />
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
-            Only Owner &amp; Manager roles with `reports:view_profit` can view cost, gross profit, and margin reports.
+            Only Owner &amp; Manager roles with `reports:view_profit` can access financial reports.
           </CardContent>
         </Card>
       </div>
     );
   }
 
-  const summary = report?.summary;
-  const kpiItems: KpiStatItem[] = summary
-    ? [
-        {
-          label: "Total Revenue",
-          value: formatCurrency(summary.totalRevenue),
-          delta: `Disc ${formatCurrency(summary.totalDiscount)}`,
-          up: true,
-          subText: "Completed invoices",
-          icon: DollarSign,
-          tint: "primary",
-        },
-        {
-          label: "Gross Profit",
-          value: formatCurrency(summary.grossProfit),
-          delta: `${summary.grossMarginPct.toFixed(1)}% margin`,
-          up: Number(summary.grossProfit) >= 0,
-          subText: `COGS ${formatCurrency(summary.totalCostOfGoods)}`,
-          icon: TrendingUp,
-          tint: Number(summary.grossProfit) >= 0 ? "success" : "rose",
-        },
-        {
-          label: "Single vs. Wholesale",
-          value: `${summary.singleCount} / ${summary.bulkCount}`,
-          delta: "Invoices",
-          up: true,
-          subText: `${formatCurrency(summary.singleRevenue)} / ${formatCurrency(summary.bulkRevenue)}`,
-          icon: BarChart3,
-          tint: "info",
-        },
-        {
-          label: "Price Overrides",
-          value: String(summary.belowSuggestedCount),
-          delta: `${summary.belowCostCount} below cost`,
-          up: summary.belowCostCount === 0,
-          subText: "Sold below suggested rate",
-          icon: AlertTriangle,
-          tint: summary.belowCostCount > 0 ? "rose" : "warning",
-        },
-      ]
-    : [];
+  const isLoading = profitQuery.isLoading || businessQuery.isLoading;
+  const pv = profitQuery.data;
+  const biz = businessQuery.data;
+
+  const filterLabel = [
+    fromDate ? `From: ${fromDate}` : "All Time",
+    toDate ? `To: ${toDate}` : null,
+    saleMode ? `Mode: ${saleMode === "BULK" ? "Wholesale" : "Single"}` : "Mode: All",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Profit & Price Variance"
-        subtitle="Revenue, COGS, gross margin, Single vs. Wholesale split, and manual unit price audit."
-        icon={BarChart3}
-      />
+    <div className="space-y-4">
+      <div className="no-print space-y-3">
+        <PageHeader
+          title="Business Reports"
+          subtitle="Minimal, table-based financial & inventory statements with A4 Print and Save PDF."
+          icon={BarChart3}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => window.print()}>
+                <FileDown className="size-4" />
+                Save PDF
+              </Button>
+              <Button size="sm" onClick={() => window.print()}>
+                <Printer className="size-4" />
+                Print Report
+              </Button>
+            </div>
+          }
+        />
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-card p-4">
-        <div className="w-44">
-          <DatePicker value={fromDate} onChange={setFromDate} placeholder="From date" />
+        {/* Report Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+          {TABS.map((tab) => (
+            <Button
+              key={tab.id}
+              size="xs"
+              variant={activeTab === tab.id ? "primary" : "outline"}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </Button>
+          ))}
         </div>
-        <div className="w-44">
-          <DatePicker value={toDate} onChange={setToDate} placeholder="To date" />
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border/70 bg-card px-3.5 py-2.5">
+          <div className="w-40">
+            <DatePicker value={fromDate} onChange={setFromDate} placeholder="From date" />
+          </div>
+          <div className="w-40">
+            <DatePicker value={toDate} onChange={setToDate} placeholder="To date" />
+          </div>
+          <div className="w-40">
+            <Select
+              value={saleMode}
+              onChange={(e) => setSaleMode(e.target.value as SaleMode | "")}
+            >
+              <option value="">All Modes</option>
+              <option value="SINGLE">Single Retail</option>
+              <option value="BULK">Wholesale</option>
+            </Select>
+          </div>
+          {(fromDate || toDate || saleMode) && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setFromDate("");
+                setToDate("");
+                setSaleMode("");
+              }}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset
+            </Button>
+          )}
         </div>
-        <div className="w-44">
-          <Select
-            value={saleMode}
-            onChange={(e) => setSaleMode(e.target.value as SaleMode | "")}
-          >
-            <option value="">All Sale Modes</option>
-            <option value="SINGLE">Single (Retail)</option>
-            <option value="BULK">Wholesale (Bulk)</option>
-          </Select>
-        </div>
-        {(fromDate || toDate || saleMode) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setFromDate("");
-              setToDate("");
-              setSaleMode("");
-            }}
-          >
-            <RotateCcw className="h-4 w-4" />
-            Reset
-          </Button>
-        )}
       </div>
 
-      {isLoading || !report ? (
-        <Card>
-          <CardContent className="py-12 text-center text-sm text-muted-foreground">
-            Loading profit &amp; price variance analytics...
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          <KpiStatGrid items={kpiItems} />
+      {/* Printable Minimal Report Sheet */}
+      <div className="printable-report rounded-xl border border-border/70 bg-white p-5 sm:p-7 text-slate-900 shadow-2xs space-y-5">
+        {/* Report Paper Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="space-y-1">
+            <BrandLogo size="sm" />
+            <h2 className="text-base font-extrabold tracking-tight text-slate-900 pt-1">
+              {activeTabMeta.title}
+            </h2>
+            <p className="text-[11px] text-slate-500">{filterLabel}</p>
+          </div>
+          <div className="text-[11px] text-slate-500 sm:text-right">
+            <div>Generated: {new Date().toLocaleString()}</div>
+          </div>
+        </div>
 
-          {/* Manual Price Variance Audit */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <AlertTriangle className="h-4 w-4 text-warning" />
-                Manual Price Variance Audit ({report.variances.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {report.variances.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground">
-                  No manual unit price overrides recorded in the selected date range.
+        {isLoading || !pv || !biz || !totals ? (
+          <div className="py-12 text-center text-xs text-slate-500">
+            Loading report data...
+          </div>
+        ) : (
+          <>
+            {/* 1. PROFIT / LOSS TAB */}
+            {activeTab === "pnl" && (
+              <div className="space-y-5">
+                {/* Minimal P&L Summary Table */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Total Revenue
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-extrabold text-slate-900">
+                      {formatCurrency(pv.summary.totalRevenue)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Cost of Goods (COGS)
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-slate-700">
+                      {formatCurrency(pv.summary.totalCostOfGoods)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Discounts Given
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-slate-700">
+                      {formatCurrency(pv.summary.totalDiscount)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Gross Profit / Loss
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-sm font-black ${
+                        Number(pv.summary.grossProfit) >= 0 ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {formatCurrency(pv.summary.grossProfit)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Gross Margin
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-extrabold text-slate-900">
+                      {Number(pv.summary.grossMarginPct ?? 0).toFixed(1)}%
+                    </div>
+                  </div>
                 </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-border/70">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase text-muted-foreground">
-                      <tr>
-                        <th className="px-3.5 py-2.5">Invoice</th>
-                        <th className="px-3.5 py-2.5">Product</th>
-                        <th className="px-3.5 py-2.5">Mode</th>
-                        <th className="px-3.5 py-2.5 text-right">Qty</th>
-                        <th className="px-3.5 py-2.5 text-right">Suggested</th>
-                        <th className="px-3.5 py-2.5 text-right">Sold At</th>
-                        <th className="px-3.5 py-2.5 text-right">Cost</th>
-                        <th className="px-3.5 py-2.5 text-right">Variance / Unit</th>
+
+                {/* Product-wise Profit/Loss Table */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <th className="py-2 px-2.5">Product</th>
+                        <th className="py-2 px-2.5">SKU</th>
+                        <th className="py-2 px-2.5 text-right">Qty Sold</th>
+                        <th className="py-2 px-2.5 text-right">Revenue</th>
+                        <th className="py-2 px-2.5 text-right">COGS</th>
+                        <th className="py-2 px-2.5 text-right">Profit / Loss</th>
+                        <th className="py-2 px-2.5 text-right">Margin</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {report.variances.map((v) => (
-                        <tr key={v.id}>
-                          <td className="px-3.5 py-2.5">
+                    <tbody className="divide-y divide-slate-100">
+                      {biz.productProfitRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-slate-500">
+                            No sales found in selected range.
+                          </td>
+                        </tr>
+                      ) : (
+                        biz.productProfitRows.map((r) => (
+                          <tr key={r.productId}>
+                            <td className="py-2 px-2.5 font-medium text-slate-900">
+                              {r.productName}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-slate-500">{r.productSku}</td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {Number(r.qtySold)} {r.unitLabel}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {formatCurrency(r.revenue)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                              {formatCurrency(r.costOfGoods)}
+                            </td>
+                            <td
+                              className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                Number(r.profit) >= 0 ? "text-emerald-700" : "text-red-600"
+                              }`}
+                            >
+                              {formatCurrency(r.profit)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {Number(r.marginPct).toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {biz.productProfitRows.length > 0 && (
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                          <td colSpan={3} className="py-2 px-2.5">
+                            Total ({biz.productProfitRows.length} products)
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono">
+                            {formatCurrency(totals.prodRev)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono">
+                            {formatCurrency(totals.prodCogs)}
+                          </td>
+                          <td
+                            className={`py-2 px-2.5 text-right font-mono ${
+                              totals.prodProfit >= 0 ? "text-emerald-700" : "text-red-600"
+                            }`}
+                          >
+                            {formatCurrency(totals.prodProfit)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono">
+                            {totals.prodRev > 0
+                              ? `${((totals.prodProfit / totals.prodRev) * 100).toFixed(1)}%`
+                              : "0.0%"}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* 2. BILL-WISE PROFIT / LOSS TAB */}
+            {activeTab === "bill_pnl" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Invoice</th>
+                      <th className="py-2 px-2.5">Date</th>
+                      <th className="py-2 px-2.5">Customer</th>
+                      <th className="py-2 px-2.5">Mode</th>
+                      <th className="py-2 px-2.5 text-right">Net Total</th>
+                      <th className="py-2 px-2.5 text-right">COGS</th>
+                      <th className="py-2 px-2.5 text-right">Profit / Loss</th>
+                      <th className="py-2 px-2.5 text-right">Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.billWiseProfitRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-500">
+                          No invoices found.
+                        </td>
+                      </tr>
+                    ) : (
+                      biz.billWiseProfitRows.map((b) => (
+                        <tr key={b.saleId}>
+                          <td className="py-2 px-2.5">
                             <button
                               type="button"
-                              onClick={() => setSelectedSaleId(v.saleId)}
-                              className="font-mono text-xs font-semibold text-primary hover:underline"
+                              onClick={() => setSelectedSaleId(b.saleId)}
+                              className="font-mono font-semibold text-blue-700 hover:underline"
                             >
-                              {v.invoiceNo}
+                              {b.invoiceNo}
                             </button>
-                            <div className="text-[11px] text-muted-foreground">
-                              {formatDateTime(v.soldAt)} • {v.cashierName || "Staff"}
-                            </div>
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <div className="font-medium">{v.productName}</div>
-                            <div className="text-xs text-muted-foreground">{v.productSku}</div>
+                          <td className="py-2 px-2.5 text-slate-600">{formatDateTime(b.soldAt)}</td>
+                          <td className="py-2 px-2.5 font-medium text-slate-900">
+                            {b.customerName}
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <Badge variant={v.saleMode === "BULK" ? "info" : "neutral"}>
-                              {v.saleMode === "BULK" ? "Wholesale" : "Single"}
-                            </Badge>
+                          <td className="py-2 px-2.5">
+                            {b.defaultSaleMode === "BULK" ? "Wholesale" : "Single"}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                            {Number(v.qty)} {v.unitLabel}
+                          <td className="py-2 px-2.5 text-right font-mono">
+                            {formatCurrency(b.totalAmount)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs text-muted-foreground">
-                            {formatCurrency(v.suggestedPrice)}
+                          <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                            {formatCurrency(b.costOfGoods)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs font-semibold">
-                            {formatCurrency(v.soldPrice)}
+                          <td
+                            className={`py-2 px-2.5 text-right font-mono font-bold ${
+                              Number(b.profit) >= 0 ? "text-emerald-700" : "text-red-600"
+                            }`}
+                          >
+                            {formatCurrency(b.profit)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs text-muted-foreground">
-                            {formatCurrency(v.unitCost)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                            <span
-                              className={
-                                v.isBelowCost
-                                  ? "font-bold text-destructive"
-                                  : Number(v.variancePerUnit) < 0
-                                    ? "font-semibold text-warning"
-                                    : "font-semibold text-success"
-                              }
-                            >
-                              {Number(v.variancePerUnit) >= 0 ? "+" : ""}
-                              {formatCurrency(v.variancePerUnit)}
-                            </span>
-                            {v.isBelowCost && (
-                              <div className="text-[10px] font-semibold text-destructive">
-                                Below Cost
-                              </div>
-                            )}
+                          <td className="py-2 px-2.5 text-right font-mono">
+                            {Number(b.marginPct).toFixed(1)}%
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Staff / Cashier Collections */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Users className="h-4 w-4 text-primary" />
-                Staff &amp; Cashier Collections ({report.staffCollections.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {report.staffCollections.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground">
-                  No staff billing activity recorded yet.
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-border/70">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase text-muted-foreground">
-                      <tr>
-                        <th className="px-3.5 py-2.5">Staff Member</th>
-                        <th className="px-3.5 py-2.5 text-right">Invoices</th>
-                        <th className="px-3.5 py-2.5 text-right">Total Billed</th>
-                        <th className="px-3.5 py-2.5 text-right">POS Collected</th>
-                        <th className="px-3.5 py-2.5 text-right">Baki Given</th>
-                        <th className="px-3.5 py-2.5 text-right">Baki Receipts</th>
+                      ))
+                    )}
+                  </tbody>
+                  {biz.billWiseProfitRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                        <td colSpan={4} className="py-2 px-2.5">
+                          Total ({biz.billWiseProfitRows.length} bills)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.billTotal)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.billCogs)}
+                        </td>
+                        <td
+                          className={`py-2 px-2.5 text-right font-mono ${
+                            totals.billProfit >= 0 ? "text-emerald-700" : "text-red-600"
+                          }`}
+                        >
+                          {formatCurrency(totals.billProfit)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {totals.billTotal > 0
+                            ? `${((totals.billProfit / totals.billTotal) * 100).toFixed(1)}%`
+                            : "0.0%"}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {report.staffCollections.map((s) => (
-                        <tr key={s.userId}>
-                          <td className="px-3.5 py-2.5 font-medium text-foreground">
-                            {s.staffName}
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {/* 3. SALE REPORT TAB */}
+            {activeTab === "sales" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Invoice</th>
+                      <th className="py-2 px-2.5">Date</th>
+                      <th className="py-2 px-2.5">Customer</th>
+                      <th className="py-2 px-2.5">Mode</th>
+                      <th className="py-2 px-2.5 text-right">Items</th>
+                      <th className="py-2 px-2.5 text-right">Discount</th>
+                      <th className="py-2 px-2.5 text-right">Net Total</th>
+                      <th className="py-2 px-2.5 text-right">Paid</th>
+                      <th className="py-2 px-2.5 text-right">Due</th>
+                      <th className="py-2 px-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.billWiseProfitRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="py-8 text-center text-slate-500">
+                          No sales found.
+                        </td>
+                      </tr>
+                    ) : (
+                      biz.billWiseProfitRows.map((s) => (
+                        <tr key={s.saleId}>
+                          <td className="py-2 px-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSaleId(s.saleId)}
+                              className="font-mono font-semibold text-blue-700 hover:underline"
+                            >
+                              {s.invoiceNo}
+                            </button>
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                            {s.salesCount}
+                          <td className="py-2 px-2.5 text-slate-600">{formatDateTime(s.soldAt)}</td>
+                          <td className="py-2 px-2.5 font-medium text-slate-900">
+                            {s.customerName}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono font-semibold">
-                            {formatCurrency(s.totalBilled)}
+                          <td className="py-2 px-2.5">
+                            {s.defaultSaleMode === "BULK" ? "Wholesale" : "Single"}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-success">
-                            {formatCurrency(s.posCollected)}
+                          <td className="py-2 px-2.5 text-right font-mono">{s.itemCount}</td>
+                          <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                            {formatCurrency(s.discountAmount)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-destructive">
-                            {formatCurrency(s.bakiGiven)}
+                          <td className="py-2 px-2.5 text-right font-mono font-bold">
+                            {formatCurrency(s.totalAmount)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                            {formatCurrency(s.totalReceiptsCollected)} ({s.receiptCount})
+                          <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                            {formatCurrency(s.paidAmount)}
+                          </td>
+                          <td
+                            className={`py-2 px-2.5 text-right font-mono ${
+                              Number(s.dueAmount) > 0 ? "font-bold text-red-600" : "text-slate-600"
+                            }`}
+                          >
+                            {formatCurrency(s.dueAmount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">{s.paymentStatus}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {biz.billWiseProfitRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                        <td colSpan={5} className="py-2 px-2.5">
+                          Total ({biz.billWiseProfitRows.length} sales)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.billDisc)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.billTotal)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                          {formatCurrency(totals.billPaid)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                          {formatCurrency(totals.billDue)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {/* 4. PURCHASE REPORT TAB */}
+            {activeTab === "purchases" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Receive No</th>
+                      <th className="py-2 px-2.5">Date</th>
+                      <th className="py-2 px-2.5">Supplier</th>
+                      <th className="py-2 px-2.5">Supplier Inv</th>
+                      <th className="py-2 px-2.5 text-right">Total Cost</th>
+                      <th className="py-2 px-2.5 text-right">Paid</th>
+                      <th className="py-2 px-2.5 text-right">Payable Due</th>
+                      <th className="py-2 px-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.purchaseRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-500">
+                          No stock-in purchases found.
+                        </td>
+                      </tr>
+                    ) : (
+                      biz.purchaseRows.map((p) => (
+                        <tr key={p.purchaseId}>
+                          <td className="py-2 px-2.5 font-mono font-semibold text-slate-900">
+                            {p.purchaseNo}
+                          </td>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{p.purchaseDate}</td>
+                          <td className="py-2 px-2.5 font-medium text-slate-900">
+                            {p.supplierName}
+                          </td>
+                          <td className="py-2 px-2.5 font-mono text-slate-500">
+                            {p.supplierInvoiceNo || "—"}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono font-bold">
+                            {formatCurrency(p.totalAmount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                            {formatCurrency(p.paidAmount)}
+                          </td>
+                          <td
+                            className={`py-2 px-2.5 text-right font-mono ${
+                              Number(p.dueAmount) > 0 ? "font-bold text-red-600" : "text-slate-600"
+                            }`}
+                          >
+                            {formatCurrency(p.dueAmount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">{p.paymentStatus}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {biz.purchaseRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                        <td colSpan={4} className="py-2 px-2.5">
+                          Total ({biz.purchaseRows.length} receives)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.purTotal)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                          {formatCurrency(totals.purPaid)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                          {formatCurrency(totals.purDue)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {/* 5. CUSTOMER BAKI REPORT */}
+            {activeTab === "customer_baki" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Customer</th>
+                      <th className="py-2 px-2.5">Phone</th>
+                      <th className="py-2 px-2.5">Type</th>
+                      <th className="py-2 px-2.5 text-right">Credit Limit</th>
+                      <th className="py-2 px-2.5 text-right">Baki Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.customerDueRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500">
+                          No open customer Baki dues.
+                        </td>
+                      </tr>
+                    ) : (
+                      biz.customerDueRows.map((c) => (
+                        <tr key={c.customerId}>
+                          <td className="py-2 px-2.5 font-medium text-slate-900">{c.name}</td>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{c.phone || "—"}</td>
+                          <td className="py-2 px-2.5">{c.customerType}</td>
+                          <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                            {c.creditLimit !== null ? formatCurrency(c.creditLimit) : "Unlimited"}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono font-bold text-red-600">
+                            {formatCurrency(c.currentDue)}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      ))
+                    )}
+                  </tbody>
+                  {biz.customerDueRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                        <td colSpan={4} className="py-2 px-2.5">
+                          Total Open Customer Baki ({biz.customerDueRows.length} customers)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                          {formatCurrency(totals.custDue)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {/* 6. SUPPLIER PAYABLES REPORT */}
+            {activeTab === "supplier_payables" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Supplier</th>
+                      <th className="py-2 px-2.5">Company</th>
+                      <th className="py-2 px-2.5">Phone</th>
+                      <th className="py-2 px-2.5 text-right">Open Payable</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.supplierPayableRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-slate-500">
+                          No open supplier payables.
+                        </td>
+                      </tr>
+                    ) : (
+                      biz.supplierPayableRows.map((s) => (
+                        <tr key={s.supplierId}>
+                          <td className="py-2 px-2.5 font-medium text-slate-900">{s.name}</td>
+                          <td className="py-2 px-2.5 text-slate-600">{s.companyName || "—"}</td>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{s.phone || "—"}</td>
+                          <td className="py-2 px-2.5 text-right font-mono font-bold text-red-600">
+                            {formatCurrency(s.currentPayable)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {biz.supplierPayableRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                        <td colSpan={3} className="py-2 px-2.5">
+                          Total Open Supplier Payables ({biz.supplierPayableRows.length} suppliers)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                          {formatCurrency(totals.supPayable)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {/* 7. STOCK VALUATION REPORT */}
+            {activeTab === "stock" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="py-2 px-2.5">Product</th>
+                      <th className="py-2 px-2.5">SKU</th>
+                      <th className="py-2 px-2.5 text-right">Stock</th>
+                      <th className="py-2 px-2.5 text-right">Avg Cost</th>
+                      <th className="py-2 px-2.5 text-right">Stock Value</th>
+                      <th className="py-2 px-2.5 text-right">Retail Value</th>
+                      <th className="py-2 px-2.5 text-right">Alert</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {biz.stockValuationRows.map((p) => (
+                      <tr key={p.productId}>
+                        <td className="py-2 px-2.5 font-medium text-slate-900">{p.name}</td>
+                        <td className="py-2 px-2.5 font-mono text-slate-500">{p.sku}</td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {Number(p.currentStock)} {p.unitLabel}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                          {formatCurrency(p.weightedAvgCost)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono font-bold">
+                          {formatCurrency(p.stockValue)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                          {formatCurrency(p.retailValue)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right">
+                          {p.isLowStock ? (
+                            <Badge variant="warning">Low Stock</Badge>
+                          ) : (
+                            <span className="text-slate-400">OK</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-300 bg-slate-50/80 font-bold text-slate-900">
+                      <td colSpan={4} className="py-2 px-2.5">
+                        Total Inventory Valuation ({biz.stockValuationRows.length} SKUs)
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-mono">
+                        {formatCurrency(totals.stockVal)}
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-mono">
+                        {formatCurrency(totals.retailVal)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+
+            {/* 8. PRICE VARIANCE & STAFF COLLECTIONS TAB */}
+            {activeTab === "variance" && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Manual Price Variance Audit ({pv.variances.length})
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <th className="py-2 px-2.5">Invoice</th>
+                          <th className="py-2 px-2.5">Product</th>
+                          <th className="py-2 px-2.5">Mode</th>
+                          <th className="py-2 px-2.5 text-right">Qty</th>
+                          <th className="py-2 px-2.5 text-right">Suggested</th>
+                          <th className="py-2 px-2.5 text-right">Sold</th>
+                          <th className="py-2 px-2.5 text-right">Variance / Unit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pv.variances.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-6 text-center text-slate-500">
+                              No manual price overrides in selected range.
+                            </td>
+                          </tr>
+                        ) : (
+                          pv.variances.map((v) => (
+                            <tr key={v.id}>
+                              <td className="py-2 px-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSaleId(v.saleId)}
+                                  className="font-mono font-semibold text-blue-700 hover:underline"
+                                >
+                                  {v.invoiceNo}
+                                </button>
+                              </td>
+                              <td className="py-2 px-2.5 font-medium">{v.productName}</td>
+                              <td className="py-2 px-2.5">
+                                {v.saleMode === "BULK" ? "Wholesale" : "Single"}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono">
+                                {Number(v.qty)} {v.unitLabel}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono text-slate-500">
+                                {formatCurrency(v.suggestedPrice)}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono font-semibold">
+                                {formatCurrency(v.soldPrice)}
+                              </td>
+                              <td
+                                className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                  v.isBelowCost
+                                    ? "text-red-600"
+                                    : Number(v.variancePerUnit) < 0
+                                      ? "text-amber-600"
+                                      : "text-emerald-700"
+                                }`}
+                              >
+                                {Number(v.variancePerUnit) >= 0 ? "+" : ""}
+                                {formatCurrency(v.variancePerUnit)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </>
-      )}
+
+                <div>
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Staff &amp; Cashier Collections ({pv.staffCollections.length})
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <th className="py-2 px-2.5">Staff Member</th>
+                          <th className="py-2 px-2.5 text-right">Invoices</th>
+                          <th className="py-2 px-2.5 text-right">Total Billed</th>
+                          <th className="py-2 px-2.5 text-right">POS Collected</th>
+                          <th className="py-2 px-2.5 text-right">Baki Given</th>
+                          <th className="py-2 px-2.5 text-right">Baki Receipts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pv.staffCollections.map((s) => (
+                          <tr key={s.userId}>
+                            <td className="py-2 px-2.5 font-medium">{s.staffName}</td>
+                            <td className="py-2 px-2.5 text-right font-mono">{s.salesCount}</td>
+                            <td className="py-2 px-2.5 text-right font-mono font-semibold">
+                              {formatCurrency(s.totalBilled)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                              {formatCurrency(s.posCollected)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                              {formatCurrency(s.bakiGiven)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {formatCurrency(s.totalReceiptsCollected)} ({s.receiptCount})
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <SaleInvoiceModal
         saleId={selectedSaleId}

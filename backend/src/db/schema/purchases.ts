@@ -26,6 +26,10 @@ export const purchases = pgTable(
     supplierInvoiceNo: varchar("supplier_invoice_no", { length: 100 }),
     purchaseDate: date("purchase_date").notNull(),
     totalAmount: numeric("total_amount", { precision: 14, scale: 2 }).notNull(),
+    otherCostAmount: numeric("other_cost_amount", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    otherCostNote: varchar("other_cost_note", { length: 255 }),
     paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0.00"),
     dueAmount: numeric("due_amount", { precision: 14, scale: 2 }).notNull().default("0.00"),
     paymentStatus: varchar("payment_status", { length: 20 }).notNull(), // PAID | PARTIAL | DUE
@@ -45,6 +49,7 @@ export const purchases = pgTable(
     index("idx_purchases_date").on(table.purchaseDate),
     index("idx_purchases_status").on(table.status),
     check("chk_purchases_total_nonneg", sql`${table.totalAmount} >= 0`),
+    check("chk_purchases_other_cost_nonneg", sql`${table.otherCostAmount} >= 0`),
     check("chk_purchases_paid_nonneg", sql`${table.paidAmount} >= 0`),
     check("chk_purchases_due_nonneg", sql`${table.dueAmount} >= 0`),
     check(

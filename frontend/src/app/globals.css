@@ -198,6 +198,18 @@
   textarea:user-invalid {
     border-color: var(--destructive);
   }
+
+  /* Hide native number input spinner arrows everywhere */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
 }
 
 /* Native <dialog> modal scroll containment (Modern Web Guidance) */
@@ -222,6 +234,19 @@ dialog::backdrop {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .no-print,
   aside,
   header,
@@ -229,17 +254,39 @@ dialog::backdrop {
     display: none !important;
   }
 
-  dialog {
-    position: static !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
+  body:has(dialog[open]) main > *:not(:has(dialog[open])) {
+    display: none !important;
   }
 
-  .printable-invoice {
-    border: none !important;
+  dialog[open] {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
     padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  dialog[open]::backdrop {
+    display: none !important;
+  }
+
+  .printable-invoice,
+  .printable-report {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .printable-report table {
+    font-size: 11px !important;
   }
 }
