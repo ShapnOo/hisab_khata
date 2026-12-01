@@ -302,6 +302,7 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
     const returnRes = await request(app)
       .post(`/api/v1/sales/${saleId}/return`)
       .set("Authorization", `Bearer ${staffToken}`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .send({
         reason: "Customer returned 1 unit",
         items: [{ saleItemId, returnQty: 1 }],

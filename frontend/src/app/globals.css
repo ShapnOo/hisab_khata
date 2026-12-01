@@ -220,6 +220,7 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
   background: oklch(0.1 0.02 255 / 0.55);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
 

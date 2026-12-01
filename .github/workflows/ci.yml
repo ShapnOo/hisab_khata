@@ -27,7 +27,6 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/hisab_khata_test
       JWT_ACCESS_SECRET: ci_test_access_secret_key_that_is_at_least_32_bytes_long
-      JWT_REFRESH_SECRET: ci_test_refresh_secret_key_that_is_at_least_32_bytes_long
       COOKIE_SECURE: "false"
       COOKIE_SAME_SITE: lax
     defaults:
@@ -42,7 +41,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run lint
+      - run: npm run lint -- --max-warnings=0
       - run: npm run build
       - run: npm run db:migrate
       - run: npm test
@@ -62,5 +61,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
-      - run: npm run lint
+      - run: npm run lint -- --max-warnings=0
       - run: npm run build

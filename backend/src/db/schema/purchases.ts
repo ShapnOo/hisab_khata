@@ -120,3 +120,63 @@ export const purchaseAttachments = pgTable(
     check("chk_purchase_attachments_size_pos", sql`${table.fileSizeBytes} > 0`),
   ],
 );
+
+export const purchaseReturns = pgTable(
+  "purchase_returns",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    returnNo: varchar("return_no", { length: 40 }).notNull().unique(),
+    purchaseId: uuid("purchase_id")
+      .notNull()
+      .references(() => purchases.id, { onDelete: "restrict" }),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "restrict" }),
+    totalReturnAmount: numeric("total_return_amount", { precision: 14, scale: 2 }).notNull(),
+    dueReducedAmount: numeric("due_reduced_amount", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    cashRefundAmount: numeric("cash_refund_amount", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_purchase_returns_purchase_id").on(table.purchaseId),
+    index("idx_purchase_returns_supplier_id").on(table.supplierId),
+    index("idx_purchase_returns_created_at").on(table.createdAt),
+    check("chk_purchase_returns_total_nonneg", sql`${table.totalReturnAmount} >= 0`),
+    check("chk_purchase_returns_due_nonneg", sql`${table.dueReducedAmount} >= 0`),
+    check("chk_purchase_returns_cash_nonneg", sql`${table.cashRefundAmount} >= 0`),
+  ],
+);
+
+export const purchaseReturnItems = pgTable(
+  "purchase_return_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    purchaseReturnId: uuid("purchase_return_id")
+      .notNull()
+      .references(() => purchaseReturns.id, { onDelete: "cascade" }),
+    purchaseItemId: uuid("purchase_item_id").references(() => purchaseItems.id, {
+      onDelete: "set null",
+    }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    returnQty: numeric("return_qty", { precision: 14, scale: 3 }).notNull(),
+    unitCostSnapshot: numeric("unit_cost_snapshot", { precision: 14, scale: 2 }).notNull(),
+    returnAmount: numeric("return_amount", { precision: 14, scale: 2 }).notNull(),
+  },
+  (table) => [
+    index("idx_purchase_return_items_return_id").on(table.purchaseReturnId),
+    index("idx_purchase_return_items_product_id").on(table.productId),
+    check("chk_purchase_return_items_qty_pos", sql`${table.returnQty} > 0`),
+    check("chk_purchase_return_items_cost_nonneg", sql`${table.unitCostSnapshot} >= 0`),
+    check("chk_purchase_return_items_amt_nonneg", sql`${table.returnAmount} >= 0`),
+  ],
+);

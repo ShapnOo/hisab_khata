@@ -3,6 +3,7 @@ import { sendSuccess } from "../../common/http/apiResponse.js";
 import type {
   CreatePurchaseInput,
   ListPurchasesQuery,
+  ReturnPurchaseInput,
   VoidPurchaseInput,
 } from "./purchases.schema.js";
 import {
@@ -12,6 +13,7 @@ import {
   getPurchaseAttachmentBinary,
   getPurchaseById,
   listPurchases,
+  returnPurchaseItems,
   voidPurchaseReceive,
 } from "./purchases.service.js";
 
@@ -78,4 +80,11 @@ export async function voidPurchaseHandler(req: Request, res: Response): Promise<
   const input = req.body as VoidPurchaseInput;
   const updated = await voidPurchaseReceive(purchaseId, input, req);
   sendSuccess(res, updated);
+}
+
+export async function returnPurchaseHandler(req: Request, res: Response): Promise<void> {
+  const { purchaseId } = req.params as unknown as { purchaseId: string };
+  const input = req.body as ReturnPurchaseInput;
+  const result = await returnPurchaseItems(purchaseId, input, req);
+  res.status(result.statusCode).json(result.body);
 }

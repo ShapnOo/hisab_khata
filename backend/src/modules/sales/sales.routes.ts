@@ -114,6 +114,7 @@ salesRouter.post(
   "/:saleId/return",
   authenticateMiddleware,
   authorize(PERMISSIONS.SALES_CREATE),
+  requireIdempotencyHeader,
   validateRequest({ params: saleIdParamsSchema, body: returnSaleSchema }),
   asyncHandler(returnSaleHandler),
 );

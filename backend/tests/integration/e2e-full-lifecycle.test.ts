@@ -295,6 +295,7 @@ describe("Full Business Lifecycle E2E: Catalog -> Stock-In (Other Cost) -> Suppl
     const retRes = await request(app)
       .post(`/api/v1/sales/${saleId}/return`)
       .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", `e2e-return-${Date.now()}`)
       .send({
         reason: "E2E return 1 pc",
         items: [{ saleItemId, returnQty: 1 }],

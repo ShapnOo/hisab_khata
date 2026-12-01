@@ -42,25 +42,27 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error("Invalid environment configuration:", parsed.error.flatten().fieldErrors);
+  process.stderr.write(
+    `Invalid environment configuration: ${JSON.stringify(parsed.error.flatten().fieldErrors)}\n`,
+  );
   process.exit(1);
 }
 
 const data = parsed.data;
 
 if (data.NODE_ENV === "production" && !data.COOKIE_SECURE) {
-  console.error("SECURITY ERROR: COOKIE_SECURE must be true in production.");
+  process.stderr.write("SECURITY ERROR: COOKIE_SECURE must be true in production.\n");
   process.exit(1);
 }
 
 if (data.COOKIE_SAME_SITE === "none" && !data.COOKIE_SECURE) {
-  console.error("SECURITY ERROR: COOKIE_SAME_SITE=none requires COOKIE_SECURE=true.");
+  process.stderr.write("SECURITY ERROR: COOKIE_SAME_SITE=none requires COOKIE_SECURE=true.\n");
   process.exit(1);
 }
 
 if (data.STORAGE_DRIVER === "s3") {
-  console.error(
-    "CONFIGURATION ERROR: STORAGE_DRIVER=s3 is not implemented yet. Use STORAGE_DRIVER=local.",
+  process.stderr.write(
+    "CONFIGURATION ERROR: STORAGE_DRIVER=s3 is not implemented yet. Use STORAGE_DRIVER=local.\n",
   );
   process.exit(1);
 }

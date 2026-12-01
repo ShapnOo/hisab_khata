@@ -17,6 +17,7 @@ import {
   downloadPurchaseAttachmentHandler,
   getPurchaseHandler,
   listPurchasesHandler,
+  returnPurchaseHandler,
   voidPurchaseHandler,
 } from "./purchases.controller.js";
 import {
@@ -24,6 +25,7 @@ import {
   createPurchaseSchema,
   listPurchasesQuerySchema,
   purchaseIdParamsSchema,
+  returnPurchaseSchema,
   voidPurchaseSchema,
 } from "./purchases.schema.js";
 
@@ -173,4 +175,13 @@ purchasesRouter.post(
   authorize(PERMISSIONS.PURCHASES_VOID),
   validateRequest({ params: purchaseIdParamsSchema, body: voidPurchaseSchema }),
   asyncHandler(voidPurchaseHandler),
+);
+
+purchasesRouter.post(
+  "/:purchaseId/return",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.PURCHASES_UPDATE),
+  requireIdempotencyHeader,
+  validateRequest({ params: purchaseIdParamsSchema, body: returnPurchaseSchema }),
+  asyncHandler(returnPurchaseHandler),
 );

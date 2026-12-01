@@ -123,9 +123,9 @@ export function SaleReturnModal({
       onClose={handleClose}
       title="Return Items by Invoice"
       subtitle="Select an invoice and enter return quantities to restore stock and adjust customer Baki."
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-5xl"
     >
-      <div className="space-y-4">
+      <div className="space-y-4 min-h-[460px]">
         {!initialSaleId && (
           <div className="space-y-1.5">
             <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -142,7 +142,7 @@ export function SaleReturnModal({
               options={completedSales.map((s) => ({
                 value: s.id,
                 label: `${s.invoiceNo} — ${s.customerName}`,
-                hint: `${formatCurrency(s.totalAmount)} · ${s.paymentStatus}`,
+                sublabel: `${formatCurrency(s.totalAmount)} · ${s.paymentStatus}`,
               }))}
             />
           </div>

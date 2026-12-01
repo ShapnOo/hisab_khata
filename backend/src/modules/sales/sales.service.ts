@@ -676,7 +676,16 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
 
   let auditSummary: Record<string, unknown> = {};
 
-  await db.transaction(async (tx) => {
+  const txResult = await db.transaction(async (tx) => {
+    const claim = await claimIdempotencyInTx(tx, req);
+    if (claim.cached) {
+      return {
+        replay: true as const,
+        statusCode: claim.cached.statusCode,
+        body: claim.cached.responseBody,
+      };
+    }
+
     const sRes = await tx.execute(
       sql`SELECT id, invoice_no, customer_id, subtotal_amount, discount_amount, total_amount, paid_amount, due_amount, status, notes FROM sales WHERE id = ${saleId} FOR UPDATE`,
     );
@@ -732,7 +741,7 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
     ).sort();
 
     const lockedProductsRes = await tx.execute(
-      sql`SELECT id, current_stock FROM products WHERE id IN (${sql.join(uniqueProductIds.map((id) => sql`${id}`), sql`, `)}) FOR UPDATE`,
+      sql`SELECT id, current_stock FROM products WHERE id IN (${sql.join(uniqueProductIds.map((id) => sql`${id}`), sql`, `)}) ORDER BY id FOR UPDATE`,
     );
     const productStockMap = new Map<string, ReturnType<typeof dec>>();
     for (const row of lockedProductsRes.rows as Array<{ id: string; current_stock: string }>) {
@@ -1076,7 +1085,22 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
         newTotal: toMoneyString(nextTotal),
       };
     }
+
+    const updatedSale = await getSaleById(saleId, canViewProfit, tx);
+    const responseBody = {
+      success: true,
+      data: updatedSale,
+      meta: { requestId: req.requestId },
+    };
+    if (claim.recordId) {
+      await completeIdempotencyInTx(tx, claim.recordId, 200, responseBody);
+    }
+    return { replay: false as const, statusCode: 200, body: responseBody };
   });
+
+  if (txResult.replay) {
+    return { statusCode: txResult.statusCode, body: txResult.body };
+  }
 
   await recordAuditLog({
     actorId: req.auth!.userId,
@@ -1088,5 +1112,5 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
     req,
   });
 
-  return getSaleById(saleId, canViewProfit);
+  return { statusCode: txResult.statusCode, body: txResult.body };
 }

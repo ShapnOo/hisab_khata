@@ -17,12 +17,17 @@ export interface RecordAuditInput {
   req?: Request;
 }
 
-export async function recordAuditLog(input: RecordAuditInput): Promise<void> {
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function recordAuditLog(
+  input: RecordAuditInput,
+  executor: typeof db | DbTx = db,
+): Promise<void> {
   const ipAddress = input.req?.ip || input.req?.socket?.remoteAddress || null;
   const userAgent = input.req?.headers["user-agent"] ?? null;
   const requestId = input.req?.requestId ?? null;
 
-  await db.insert(auditLogs).values({
+  await executor.insert(auditLogs).values({
     actorId: input.actorId ?? null,
     action: input.action,
     entityType: input.entityType,

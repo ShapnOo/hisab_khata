@@ -265,10 +265,43 @@ describe("Audit Remediation Integration Tests", () => {
     const staffFullReturn = await request(app)
       .post(`/api/v1/sales/${saleId}/return`)
       .set("Authorization", `Bearer ${staffToken}`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .send({
         reason: "Unauthorized full return",
         items: [{ saleItemId, returnQty: "1" }],
       });
     expect(staffFullReturn.status).toBe(403);
+
+    // 5. Return endpoint requires Idempotency-Key and replays cleanly
+    const missingIdemReturn = await request(app)
+      .post(`/api/v1/sales/${saleId}/return`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        reason: "Missing key",
+        items: [{ saleItemId, returnQty: "1" }],
+      });
+    expect(missingIdemReturn.status).toBe(400);
+
+    const idemKey = crypto.randomUUID();
+    const ownerFullReturn1 = await request(app)
+      .post(`/api/v1/sales/${saleId}/return`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", idemKey)
+      .send({
+        reason: "Owner full return",
+        items: [{ saleItemId, returnQty: "1" }],
+      });
+    expect(ownerFullReturn1.status).toBe(200);
+
+    const ownerFullReturn2 = await request(app)
+      .post(`/api/v1/sales/${saleId}/return`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", idemKey)
+      .send({
+        reason: "Owner full return",
+        items: [{ saleItemId, returnQty: "1" }],
+      });
+    expect(ownerFullReturn2.status).toBe(200);
+    expect(ownerFullReturn2.body.data.status).toBe("VOIDED");
   });
 });

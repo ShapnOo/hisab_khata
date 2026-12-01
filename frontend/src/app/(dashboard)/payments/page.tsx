@@ -16,6 +16,7 @@ import { PurchaseDetailModal } from "@/features/purchases/PurchaseDetailModal";
 import { MultiReceivePayModal } from "@/features/suppliers/MultiReceivePayModal";
 import { VoucherDetailModal } from "@/features/suppliers/VoucherDetailModal";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import {
   customerPaymentsService,
@@ -33,6 +34,7 @@ export default function PaymentsPage() {
   // Supplier Payments state
   const [supPage, setSupPage] = useState(1);
   const [supSearch, setSupSearch] = useState("");
+  const debouncedSupSearch = useDebouncedValue(supSearch, 250);
   const [supplierId, setSupplierId] = useState("");
   const [supMethod, setSupMethod] = useState("");
   const [supStatusFilter, setSupStatusFilter] = useState("");
@@ -45,6 +47,7 @@ export default function PaymentsPage() {
   // Customer Baki Collections state
   const [custPage, setCustPage] = useState(1);
   const [custSearch, setCustSearch] = useState("");
+  const debouncedCustSearch = useDebouncedValue(custSearch, 250);
   const [customerId, setCustomerId] = useState("");
   const [custMethod, setCustMethod] = useState("");
   const [custStatusFilter, setCustStatusFilter] = useState("");
@@ -72,13 +75,13 @@ export default function PaymentsPage() {
   const supplierPaymentsQuery = useQuery({
     queryKey: [
       "supplier-payments",
-      { supPage, supSearch, supplierId, supMethod, supStatusFilter, supFromDate, supToDate },
+      { supPage, supSearch: debouncedSupSearch, supplierId, supMethod, supStatusFilter, supFromDate, supToDate },
     ],
     queryFn: () =>
       supplierPaymentsService.list({
         page: supPage,
         limit: 15,
-        search: supSearch.trim() || undefined,
+        search: debouncedSupSearch.trim() || undefined,
         supplierId: supplierId || undefined,
         paymentMethod: supMethod || undefined,
         status: supStatusFilter || undefined,
@@ -91,13 +94,13 @@ export default function PaymentsPage() {
   const customerPaymentsQuery = useQuery({
     queryKey: [
       "customer-payments",
-      { custPage, custSearch, customerId, custMethod, custStatusFilter, custFromDate, custToDate },
+      { custPage, custSearch: debouncedCustSearch, customerId, custMethod, custStatusFilter, custFromDate, custToDate },
     ],
     queryFn: () =>
       customerPaymentsService.list({
         page: custPage,
         limit: 15,
-        search: custSearch.trim() || undefined,
+        search: debouncedCustSearch.trim() || undefined,
         customerId: customerId || undefined,
         paymentMethod: custMethod || undefined,
         status: custStatusFilter || undefined,

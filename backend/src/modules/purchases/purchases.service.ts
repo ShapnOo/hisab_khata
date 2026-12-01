@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
+import { Decimal } from "decimal.js";
 import { and, asc, desc, eq, gt, gte, ilike, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
+import { env } from "../../config/env.js";
+import { PERMISSIONS } from "../../common/constants/permissions.js";
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
 } from "../../common/errors/AppError.js";
 import { dec, toMoneyString, toQtyString } from "../../common/utils/decimal.js";
@@ -13,6 +17,8 @@ import {
   products,
   purchaseAttachments,
   purchaseItems,
+  purchaseReturnItems,
+  purchaseReturns,
   purchases,
   stockMovements,
   supplierPaymentAllocations,
@@ -34,6 +40,7 @@ import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreatePurchaseInput,
   ListPurchasesQuery,
+  ReturnPurchaseInput,
   VoidPurchaseInput,
 } from "./purchases.schema.js";
 
@@ -148,7 +155,7 @@ export async function getPurchaseById(
     throw new NotFoundError("Purchase receive not found", "PURCHASE_NOT_FOUND");
   }
 
-  const [items, attachments, payments] = await Promise.all([
+  const [items, attachments, payments, returns] = await Promise.all([
     executor
       .select({
         id: purchaseItems.id,
@@ -156,6 +163,7 @@ export async function getPurchaseById(
         productName: products.name,
         productSku: products.sku,
         unitLabel: products.unitLabel,
+        currentStock: products.currentStock,
         qty: purchaseItems.qty,
         unitCost: purchaseItems.unitCost,
         lineTotal: purchaseItems.lineTotal,
@@ -193,6 +201,19 @@ export async function getPurchaseById(
       )
       .where(eq(supplierPaymentAllocations.purchaseId, purchaseId))
       .orderBy(desc(supplierPayments.paidAt)),
+    executor
+      .select({
+        id: purchaseReturns.id,
+        returnNo: purchaseReturns.returnNo,
+        totalReturnAmount: purchaseReturns.totalReturnAmount,
+        dueReducedAmount: purchaseReturns.dueReducedAmount,
+        cashRefundAmount: purchaseReturns.cashRefundAmount,
+        reason: purchaseReturns.reason,
+        createdAt: purchaseReturns.createdAt,
+      })
+      .from(purchaseReturns)
+      .where(eq(purchaseReturns.purchaseId, purchaseId))
+      .orderBy(desc(purchaseReturns.createdAt)),
   ]);
 
   return {
@@ -200,6 +221,7 @@ export async function getPurchaseById(
     items,
     attachments,
     payments,
+    returns,
   };
 }
 
@@ -503,8 +525,6 @@ export async function createPurchaseWithStockIn(
   }
 }
 
-const MAX_ATTACHMENTS_PER_PURCHASE = 5;
-
 export async function addAttachmentsToPurchase(
   purchaseId: string,
   files: Express.Multer.File[],
@@ -512,28 +532,6 @@ export async function addAttachmentsToPurchase(
 ) {
   if (!files || files.length === 0) {
     throw new BadRequestError("Please select at least one file to upload", "NO_FILES_UPLOADED");
-  }
-
-  const purchaseRows = await db
-    .select({ id: purchases.id })
-    .from(purchases)
-    .where(eq(purchases.id, purchaseId))
-    .limit(1);
-
-  if (purchaseRows.length === 0) {
-    throw new NotFoundError("Purchase receive not found", "PURCHASE_NOT_FOUND");
-  }
-
-  const existingCountRows = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(purchaseAttachments)
-    .where(eq(purchaseAttachments.purchaseId, purchaseId));
-  const existingCount = existingCountRows[0]?.count ?? 0;
-  if (existingCount + files.length > MAX_ATTACHMENTS_PER_PURCHASE) {
-    throw new BadRequestError(
-      `A purchase can have at most ${MAX_ATTACHMENTS_PER_PURCHASE} attachments`,
-      "TOO_MANY_ATTACHMENTS",
-    );
   }
 
   const sanitizedFiles = await Promise.all(
@@ -570,6 +568,25 @@ export async function addAttachmentsToPurchase(
         };
       }
 
+      const lockedPurchase = await tx.execute(
+        sql`SELECT id FROM purchases WHERE id = ${purchaseId} FOR UPDATE`,
+      );
+      if (lockedPurchase.rows.length === 0) {
+        throw new NotFoundError("Purchase receive not found", "PURCHASE_NOT_FOUND");
+      }
+
+      const existingCountRows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(purchaseAttachments)
+        .where(eq(purchaseAttachments.purchaseId, purchaseId));
+      const existingCount = existingCountRows[0]?.count ?? 0;
+      if (existingCount + files.length > env.MAX_ATTACHMENTS_PER_PURCHASE) {
+        throw new BadRequestError(
+          `A purchase can have at most ${env.MAX_ATTACHMENTS_PER_PURCHASE} attachments`,
+          "TOO_MANY_ATTACHMENTS",
+        );
+      }
+
       const inserted = await tx
         .insert(purchaseAttachments)
         .values(
@@ -591,14 +608,17 @@ export async function addAttachmentsToPurchase(
           createdAt: purchaseAttachments.createdAt,
         });
 
-      await recordAuditLog({
-        actorId: req.auth!.userId,
-        action: "PURCHASE_ATTACHMENTS_ADDED",
-        entityType: "purchase",
-        entityId: purchaseId,
-        afterState: { count: inserted.length },
-        req,
-      });
+      await recordAuditLog(
+        {
+          actorId: req.auth!.userId,
+          action: "PURCHASE_ATTACHMENTS_ADDED",
+          entityType: "purchase",
+          entityId: purchaseId,
+          afterState: { count: inserted.length },
+          req,
+        },
+        tx,
+      );
 
       const responseBody = {
         success: true,
@@ -657,17 +677,20 @@ export async function deletePurchaseAttachment(
         ),
       );
 
-    await recordAuditLog({
-      actorId: req.auth!.userId,
-      action: "PURCHASE_ATTACHMENT_DELETED",
-      entityType: "purchase",
-      entityId: purchaseId,
-      beforeState: {
-        attachmentId,
-        originalFilename: att.originalFilename,
+    await recordAuditLog(
+      {
+        actorId: req.auth!.userId,
+        action: "PURCHASE_ATTACHMENT_DELETED",
+        entityType: "purchase",
+        entityId: purchaseId,
+        beforeState: {
+          attachmentId,
+          originalFilename: att.originalFilename,
+        },
+        req,
       },
-      req,
-    });
+      tx,
+    );
   });
 
   await deletePrivateFileQuietly(att.storageKey);
@@ -878,4 +901,410 @@ export async function voidPurchaseReceive(
   });
 
   return getPurchaseById(purchaseId);
+}
+
+export async function returnPurchaseItems(
+  purchaseId: string,
+  input: ReturnPurchaseInput,
+  req: Request,
+) {
+  const txResult = await db.transaction(async (tx) => {
+    const claim = await claimIdempotencyInTx(tx, req);
+    if (claim.cached) {
+      return {
+        replay: true as const,
+        statusCode: claim.cached.statusCode,
+        body: claim.cached.responseBody,
+      };
+    }
+
+    const pRes = await tx.execute(
+      sql`SELECT id, purchase_no, supplier_id, total_amount, paid_amount, due_amount, status, notes FROM purchases WHERE id = ${purchaseId} FOR UPDATE`,
+    );
+    const purchase = pRes.rows[0] as
+      | {
+          id: string;
+          purchase_no: string;
+          supplier_id: string;
+          total_amount: string;
+          paid_amount: string;
+          due_amount: string;
+          status: string;
+          notes: string | null;
+        }
+      | undefined;
+
+    if (!purchase) {
+      throw new NotFoundError("Purchase receive not found", "PURCHASE_NOT_FOUND");
+    }
+    if (purchase.status === "VOIDED") {
+      throw new ConflictError("Cannot return stock on a voided purchase", "ALREADY_VOIDED");
+    }
+
+    const items = await tx.select().from(purchaseItems).where(eq(purchaseItems.purchaseId, purchaseId));
+    const itemsById = new Map(items.map((item) => [item.id, item]));
+
+    const returnMap = new Map<string, ReturnType<typeof dec>>();
+    for (const reqItem of input.items) {
+      if (returnMap.has(reqItem.purchaseItemId)) {
+        throw new BadRequestError("Duplicate purchase item in return request", "DUPLICATE_RETURN_ITEM");
+      }
+      const existing = itemsById.get(reqItem.purchaseItemId);
+      if (!existing) {
+        throw new BadRequestError("Purchase item does not belong to this receive", "INVALID_PURCHASE_ITEM");
+      }
+      const retQty = dec(reqItem.returnQty);
+      const boughtQty = dec(existing.qty);
+      if (retQty.greaterThan(boughtQty)) {
+        throw new BadRequestError(
+          `Return quantity exceeds purchased quantity (${existing.qty})`,
+          "RETURN_QTY_EXCEEDS_PURCHASED",
+        );
+      }
+      returnMap.set(reqItem.purchaseItemId, retQty);
+    }
+
+    const isFullReturn = items.every((item) => {
+      const rq = returnMap.get(item.id);
+      return rq !== undefined && rq.equals(dec(item.qty));
+    });
+
+    if (isFullReturn && !req.auth?.permissions.has(PERMISSIONS.PURCHASES_VOID)) {
+      throw new ForbiddenError(
+        "Full stock return requires purchases:void permission",
+        "FULL_RETURN_FORBIDDEN",
+      );
+    }
+
+    const uniqueProductIds = Array.from(
+      new Set(Array.from(returnMap.keys()).map((id) => itemsById.get(id)!.productId)),
+    ).sort();
+
+    const lockedProductsRes = await tx.execute(
+      sql`SELECT id, name, current_stock, weighted_avg_cost FROM products WHERE id IN (${sql.join(uniqueProductIds.map((id) => sql`${id}`), sql`, `)}) ORDER BY id FOR UPDATE`,
+    );
+    const productStateMap = new Map<
+      string,
+      { name: string; currentStock: ReturnType<typeof dec>; weightedAvgCost: ReturnType<typeof dec> }
+    >();
+    for (const row of lockedProductsRes.rows as Array<{
+      id: string;
+      name: string;
+      current_stock: string;
+      weighted_avg_cost: string;
+    }>) {
+      productStateMap.set(row.id, {
+        name: row.name,
+        currentStock: dec(row.current_stock),
+        weightedAvgCost: dec(row.weighted_avg_cost),
+      });
+    }
+
+    let remainingTotal = dec(0);
+    let totalReturnAmountDec = dec(0);
+    const returnNo = generateDocNo("PRET");
+    const movementInserts: Array<{
+      productId: string;
+      movementType: "PURCHASE_RETURN_OUT";
+      qtyDelta: string;
+      balanceAfter: string;
+      unitCost: string;
+      referenceType: "PURCHASE";
+      referenceId: string;
+      notes: string;
+      createdBy: string;
+    }> = [];
+    const returnedLog: Array<{
+      purchaseItemId: string;
+      productId: string;
+      qty: string;
+      unitCost: string;
+      amount: string;
+    }> = [];
+
+    for (const item of items) {
+      const retQty = returnMap.get(item.id) ?? dec(0);
+      const boughtQty = dec(item.qty);
+      const unitCost = dec(item.unitCost);
+      const remQty = boughtQty.minus(retQty);
+
+      if (retQty.greaterThan(0)) {
+        const retAmt = retQty.mul(unitCost).toDecimalPlaces(2);
+        totalReturnAmountDec = totalReturnAmountDec.plus(retAmt);
+
+        const state = productStateMap.get(item.productId)!;
+        if (state.currentStock.lessThan(retQty)) {
+          throw new ConflictError(
+            `Cannot return ${toQtyString(retQty)} of ${state.name}; only ${toQtyString(state.currentStock)} currently in stock.`,
+            "INSUFFICIENT_STOCK_FOR_RETURN",
+          );
+        }
+
+        const oldTotalValue = state.currentStock.mul(state.weightedAvgCost);
+        const nextStock = state.currentStock.minus(retQty);
+        const nextAvgCost = nextStock.greaterThan(0)
+          ? Decimal.max(0, oldTotalValue.minus(retAmt).div(nextStock)).toDecimalPlaces(2)
+          : dec(0);
+
+        state.currentStock = nextStock;
+        state.weightedAvgCost = nextAvgCost;
+
+        movementInserts.push({
+          productId: item.productId,
+          movementType: "PURCHASE_RETURN_OUT",
+          qtyDelta: `-${toQtyString(retQty)}`,
+          balanceAfter: toQtyString(nextStock),
+          unitCost: toMoneyString(unitCost),
+          referenceType: "PURCHASE",
+          referenceId: purchaseId,
+          notes: `Stock return ${returnNo} on ${purchase.purchase_no}: ${input.reason}`,
+          createdBy: req.auth!.userId,
+        });
+
+        returnedLog.push({
+          purchaseItemId: item.id,
+          productId: item.productId,
+          qty: toQtyString(retQty),
+          unitCost: toMoneyString(unitCost),
+          amount: toMoneyString(retAmt),
+        });
+      }
+
+      if (remQty.greaterThan(0)) {
+        const remTotal = remQty.mul(unitCost).toDecimalPlaces(2);
+        remainingTotal = remainingTotal.plus(remTotal);
+        if (!isFullReturn && retQty.greaterThan(0)) {
+          await tx
+            .update(purchaseItems)
+            .set({
+              qty: toQtyString(remQty),
+              lineTotal: toMoneyString(remTotal),
+            })
+            .where(eq(purchaseItems.id, item.id));
+        }
+      }
+    }
+
+    for (const [productId, state] of productStateMap.entries()) {
+      await tx
+        .update(products)
+        .set({
+          currentStock: toQtyString(state.currentStock),
+          weightedAvgCost: toMoneyString(state.weightedAvgCost),
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, productId));
+    }
+
+    if (movementInserts.length > 0) {
+      await tx.insert(stockMovements).values(movementInserts);
+    }
+
+    const sRes = await tx.execute(
+      sql`SELECT id, current_payable FROM suppliers WHERE id = ${purchase.supplier_id} FOR UPDATE`,
+    );
+    const supplier = sRes.rows[0] as { id: string; current_payable: string } | undefined;
+    if (!supplier) {
+      throw new NotFoundError("Supplier not found", "SUPPLIER_NOT_FOUND");
+    }
+
+    const purchaseTotal = dec(purchase.total_amount);
+    const purchasePaid = dec(purchase.paid_amount);
+    const purchaseDue = dec(purchase.due_amount);
+
+    const dueReduction = Decimal.min(purchaseDue, totalReturnAmountDec);
+    const cashRefund = Decimal.max(0, totalReturnAmountDec.minus(dueReduction));
+
+    if (isFullReturn) {
+      if (purchasePaid.greaterThan(0)) {
+        throw new ConflictError(
+          "Cannot perform a full return on a purchase with recorded supplier payments. Void payments first or perform a partial return.",
+          "PURCHASE_HAS_PAYMENTS",
+        );
+      }
+
+      const nextSupplierPayable = Decimal.max(0, dec(supplier.current_payable).minus(purchaseDue));
+      await tx
+        .update(suppliers)
+        .set({
+          currentPayable: toMoneyString(nextSupplierPayable),
+          updatedAt: new Date(),
+        })
+        .where(eq(suppliers.id, supplier.id));
+
+      await tx
+        .update(purchases)
+        .set({
+          status: "VOIDED",
+          voidedAt: new Date(),
+          voidedBy: req.auth!.userId,
+          voidReason: `Full stock return (${returnNo}): ${input.reason}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(purchases.id, purchaseId));
+    } else {
+      const nextTotal = remainingTotal;
+      const nextDue = Decimal.max(0, purchaseDue.minus(dueReduction));
+      const nextPaid = Decimal.max(0, purchasePaid.minus(cashRefund));
+      const nextPaymentStatus = nextDue.equals(0)
+        ? "PAID"
+        : nextPaid.greaterThan(0)
+          ? "PARTIAL"
+          : "DUE";
+
+      if (dueReduction.greaterThan(0)) {
+        const nextSupplierPayable = Decimal.max(0, dec(supplier.current_payable).minus(dueReduction));
+        await tx
+          .update(suppliers)
+          .set({
+            currentPayable: toMoneyString(nextSupplierPayable),
+            updatedAt: new Date(),
+          })
+          .where(eq(suppliers.id, supplier.id));
+      }
+
+      if (cashRefund.greaterThan(0)) {
+        const allocRows = await tx
+          .select({
+            allocationId: supplierPaymentAllocations.id,
+            paymentId: supplierPaymentAllocations.supplierPaymentId,
+            allocatedAmount: supplierPaymentAllocations.allocatedAmount,
+            paymentAmount: supplierPayments.amount,
+          })
+          .from(supplierPaymentAllocations)
+          .innerJoin(
+            supplierPayments,
+            eq(supplierPaymentAllocations.supplierPaymentId, supplierPayments.id),
+          )
+          .where(
+            and(
+              eq(supplierPaymentAllocations.purchaseId, purchaseId),
+              eq(supplierPayments.status, "COMPLETED"),
+            ),
+          )
+          .orderBy(desc(supplierPayments.paidAt));
+
+        if (allocRows.length === 1) {
+          const singleAlloc = allocRows[0]!;
+          const payAllocs = await tx
+            .select({ id: supplierPaymentAllocations.id })
+            .from(supplierPaymentAllocations)
+            .where(eq(supplierPaymentAllocations.supplierPaymentId, singleAlloc.paymentId));
+
+          if (payAllocs.length === 1) {
+            const allocAmt = dec(singleAlloc.allocatedAmount);
+            const nextAllocAmt = Decimal.max(0, allocAmt.minus(cashRefund));
+            if (nextAllocAmt.equals(0)) {
+              await tx
+                .delete(supplierPaymentAllocations)
+                .where(eq(supplierPaymentAllocations.id, singleAlloc.allocationId));
+              await tx
+                .update(supplierPayments)
+                .set({
+                  status: "VOIDED",
+                  voidedAt: new Date(),
+                  voidedBy: req.auth!.userId,
+                  voidReason: `Refunded via stock return ${returnNo}: ${input.reason}`,
+                })
+                .where(eq(supplierPayments.id, singleAlloc.paymentId));
+            } else {
+              await tx
+                .update(supplierPaymentAllocations)
+                .set({ allocatedAmount: toMoneyString(nextAllocAmt) })
+                .where(eq(supplierPaymentAllocations.id, singleAlloc.allocationId));
+              await tx
+                .update(supplierPayments)
+                .set({
+                  amount: toMoneyString(nextAllocAmt),
+                  notes: `Adjusted by stock return ${returnNo} (-${toMoneyString(cashRefund)})`,
+                })
+                .where(eq(supplierPayments.id, singleAlloc.paymentId));
+            }
+          }
+        }
+      }
+
+      const returnNote = `[Return ${returnNo}] ${input.reason} (-${toMoneyString(totalReturnAmountDec)})`;
+      await tx
+        .update(purchases)
+        .set({
+          totalAmount: toMoneyString(nextTotal),
+          paidAmount: toMoneyString(nextPaid),
+          dueAmount: toMoneyString(nextDue),
+          paymentStatus: nextPaymentStatus,
+          notes: purchase.notes ? `${purchase.notes}\n${returnNote}` : returnNote,
+          updatedAt: new Date(),
+        })
+        .where(eq(purchases.id, purchaseId));
+    }
+
+    const [retHeader] = await tx
+      .insert(purchaseReturns)
+      .values({
+        returnNo,
+        purchaseId,
+        supplierId: purchase.supplier_id,
+        totalReturnAmount: toMoneyString(totalReturnAmountDec),
+        dueReducedAmount: toMoneyString(dueReduction),
+        cashRefundAmount: toMoneyString(cashRefund),
+        reason: input.reason,
+        createdBy: req.auth!.userId,
+      })
+      .returning({ id: purchaseReturns.id });
+
+    await tx.insert(purchaseReturnItems).values(
+      returnedLog.map((rl) => ({
+        purchaseReturnId: retHeader!.id,
+        purchaseItemId: rl.purchaseItemId,
+        productId: rl.productId,
+        returnQty: rl.qty,
+        unitCostSnapshot: rl.unitCost,
+        returnAmount: rl.amount,
+      })),
+    );
+
+    if (!isFullReturn) {
+      for (const item of items) {
+        const retQty = returnMap.get(item.id) ?? dec(0);
+        if (retQty.equals(dec(item.qty))) {
+          await tx.delete(purchaseItems).where(eq(purchaseItems.id, item.id));
+        }
+      }
+    }
+
+    await recordAuditLog(
+      {
+        actorId: req.auth!.userId,
+        action: "PURCHASE_RETURNED",
+        entityType: "purchase",
+        entityId: purchaseId,
+        severity: "WARN",
+        metadata: {
+          returnNo,
+          fullReturn: isFullReturn,
+          reason: input.reason,
+          returnedItems: returnedLog,
+          totalReturnAmount: toMoneyString(totalReturnAmountDec),
+          dueReduced: toMoneyString(dueReduction),
+          cashRefunded: toMoneyString(cashRefund),
+          previousTotal: toMoneyString(purchaseTotal),
+        },
+        req,
+      },
+      tx,
+    );
+
+    const updatedPurchase = await getPurchaseById(purchaseId, tx);
+    const responseBody = {
+      success: true,
+      data: updatedPurchase,
+      meta: { requestId: req.requestId },
+    };
+    if (claim.recordId) {
+      await completeIdempotencyInTx(tx, claim.recordId, 200, responseBody);
+    }
+    return { replay: false as const, statusCode: 200, body: responseBody };
+  });
+
+  return { statusCode: txResult.statusCode, body: txResult.body };
 }

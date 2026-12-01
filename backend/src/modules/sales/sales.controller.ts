@@ -50,6 +50,6 @@ export async function voidSaleHandler(req: Request, res: Response): Promise<void
 export async function returnSaleHandler(req: Request, res: Response): Promise<void> {
   const { saleId } = req.params as unknown as { saleId: string };
   const input = req.body as ReturnSaleInput;
-  const updated = await returnSaleItems(saleId, input, req);
-  sendSuccess(res, updated);
+  const result = await returnSaleItems(saleId, input, req);
+  res.status(result.statusCode).json(result.body);
 }

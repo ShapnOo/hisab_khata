@@ -36,7 +36,7 @@ export const stockMovements = pgTable(
     index("idx_stock_movements_created_at").on(table.createdAt),
     check(
       "chk_stock_movements_type",
-      sql`${table.movementType} IN ('PURCHASE_IN', 'SALE_OUT', 'SALE_VOID_IN', 'PURCHASE_VOID_OUT', 'ADJUSTMENT')`,
+      sql`${table.movementType} IN ('PURCHASE_IN', 'SALE_OUT', 'SALE_VOID_IN', 'PURCHASE_VOID_OUT', 'PURCHASE_RETURN_OUT', 'ADJUSTMENT')`,
     ),
     check("chk_stock_movements_qty_nonzero", sql`${table.qtyDelta} <> 0`),
     check("chk_stock_movements_balance_nonneg", sql`${table.balanceAfter} >= 0`),

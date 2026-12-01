@@ -84,6 +84,24 @@ export const voidPurchaseSchema = z
   })
   .strict();
 
+export const returnPurchaseItemSchema = z
+  .object({
+    purchaseItemId: z.string().uuid("Invalid purchase item ID"),
+    returnQty: z.coerce.number().finite().positive("Return quantity must be > 0").max(99_999_999),
+  })
+  .strict();
+
+export const returnPurchaseSchema = z
+  .object({
+    reason: z.string().trim().min(2, "Return reason is required").max(500),
+    items: z
+      .array(returnPurchaseItemSchema)
+      .min(1, "At least one item to return is required")
+      .max(100),
+  })
+  .strict();
+
 export type ListPurchasesQuery = z.infer<typeof listPurchasesQuerySchema>;
 export type CreatePurchaseInput = z.infer<typeof createPurchaseSchema>;
 export type VoidPurchaseInput = z.infer<typeof voidPurchaseSchema>;
+export type ReturnPurchaseInput = z.infer<typeof returnPurchaseSchema>;
