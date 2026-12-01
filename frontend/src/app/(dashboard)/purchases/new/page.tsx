@@ -57,6 +57,8 @@ export default function NewPurchasePage() {
   const [supplierId, setSupplierId] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(todayLocalIso);
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
+  const [otherCostAmount, setOtherCostAmount] = useState("0");
+  const [otherCostNote, setOtherCostNote] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<DraftPurchaseLine[]>([
     {
@@ -225,6 +227,8 @@ export default function NewPurchasePage() {
           supplierId,
           purchaseDate,
           supplierInvoiceNo: supplierInvoiceNo.trim() || null,
+          otherCostAmount: Math.max(0, Number(otherCostAmount) || 0),
+          otherCostNote: otherCostNote.trim() || null,
           paidAmount: Number(paidNum.toFixed(2)),
           paymentMethod,
           paymentReferenceNo: paidNum > 0 ? paymentReferenceNo.trim() || null : null,
@@ -404,6 +408,34 @@ export default function NewPurchasePage() {
                   value={supplierInvoiceNo}
                   onChange={(e) => setSupplierInvoiceNo(e.target.value)}
                   placeholder="Optional ref no"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper
+                label="Other Costing (৳)"
+                htmlFor="stk-other-cost"
+                hint="Transport, labor, van fare, packaging (added to Purchase & P&L reports)"
+              >
+                <Input
+                  id="stk-other-cost"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={otherCostAmount}
+                  onChange={(e) => {
+                    setOtherCostAmount(e.target.value);
+                    setIdempotencyKey(crypto.randomUUID());
+                  }}
+                  placeholder="0.00"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper label="Other Cost Note" htmlFor="stk-other-note" className="sm:col-span-2">
+                <Input
+                  id="stk-other-note"
+                  value={otherCostNote}
+                  onChange={(e) => setOtherCostNote(e.target.value)}
+                  placeholder="e.g. Van fare, loading labor, packaging..."
                 />
               </FieldWrapper>
 
