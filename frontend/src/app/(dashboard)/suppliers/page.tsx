@@ -6,6 +6,7 @@ import { Banknote, BookOpen, Pencil, Plus, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { MultiReceivePayModal } from "@/features/suppliers/MultiReceivePayModal";
@@ -28,6 +29,7 @@ export default function SuppliersPage() {
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [withPayableOnly, setWithPayableOnly] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -49,12 +51,13 @@ export default function SuppliersPage() {
   const canVoidPayment = hasPermission("purchases:void");
 
   const suppliersQuery = useQuery({
-    queryKey: ["suppliers", { page, search, withPayableOnly }],
+    queryKey: ["suppliers", { page, search, isActiveFilter, withPayableOnly }],
     queryFn: () =>
       suppliersService.list({
         page,
         limit: 15,
         search: search.trim() || undefined,
+        isActive: isActiveFilter || undefined,
         withPayableOnly,
       }),
   });
@@ -203,16 +206,45 @@ export default function SuppliersPage() {
         }}
         searchPlaceholder="Search supplier name, phone, or company..."
         filters={
-          <Button
-            size="sm"
-            variant={withPayableOnly ? "primary" : "outline"}
-            onClick={() => {
-              setWithPayableOnly((prev) => !prev);
-              setPage(1);
-            }}
-          >
-            {withPayableOnly ? "Showing Payable Due Only" : "Payable Due Only"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Supplier active status"
+              value={isActiveFilter}
+              onChange={(e) => {
+                setIsActiveFilter(e.target.value as "" | "true" | "false");
+                setPage(1);
+              }}
+              className="w-32 h-9"
+            >
+              <option value="">All Status</option>
+              <option value="true">Active Only</option>
+              <option value="false">Inactive Only</option>
+            </Select>
+            <Button
+              size="sm"
+              variant={withPayableOnly ? "primary" : "outline"}
+              onClick={() => {
+                setWithPayableOnly((prev) => !prev);
+                setPage(1);
+              }}
+            >
+              {withPayableOnly ? "Showing Payable Due Only" : "Payable Due Only"}
+            </Button>
+            {(search || isActiveFilter || withPayableOnly) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch("");
+                  setIsActiveFilter("");
+                  setWithPayableOnly(false);
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
+          </div>
         }
         pagination={suppliersQuery.data?.meta}
         onPageChange={setPage}

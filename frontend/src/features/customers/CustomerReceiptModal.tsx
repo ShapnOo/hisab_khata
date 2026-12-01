@@ -61,7 +61,7 @@ export function CustomerReceiptModal({
       key: "inv",
       header: "Invoice No",
       render: (a) => (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
           <span className="font-mono font-bold text-primary">{a.invoiceNo}</span>
           <Badge variant="neutral">{a.defaultSaleMode}</Badge>
         </div>
@@ -71,14 +71,14 @@ export function CustomerReceiptModal({
       key: "total",
       header: "Invoice Total",
       align: "right",
-      render: (a) => <span className="tabular-nums">{formatCurrency(a.saleTotal)}</span>,
+      render: (a) => <span className="tabular-nums whitespace-nowrap">{formatCurrency(a.saleTotal)}</span>,
     },
     {
       key: "collected",
       header: "Collected",
       align: "right",
       render: (a) => (
-        <span className="tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+        <span className="tabular-nums whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
           {formatCurrency(a.allocatedAmount)}
         </span>
       ),
@@ -88,7 +88,7 @@ export function CustomerReceiptModal({
       header: "Current Due",
       align: "right",
       render: (a) => (
-        <span className="tabular-nums text-muted-foreground">
+        <span className="tabular-nums whitespace-nowrap text-muted-foreground">
           {formatCurrency(a.saleDueAfter)}
         </span>
       ),

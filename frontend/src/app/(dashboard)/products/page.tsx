@@ -7,6 +7,7 @@ import { AlertTriangle, FolderTree, History, Package, Pencil, Plus } from "lucid
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
@@ -36,6 +37,7 @@ export default function ProductsPage() {
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [brandId, setBrandId] = useState("");
+  const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -62,7 +64,10 @@ export default function ProductsPage() {
   });
 
   const productsQuery = useQuery({
-    queryKey: ["products", { page, search, categoryId, subcategoryId, brandId, lowStockOnly }],
+    queryKey: [
+      "products",
+      { page, search, categoryId, subcategoryId, brandId, isActiveFilter, lowStockOnly },
+    ],
     queryFn: () =>
       productsService.list({
         page,
@@ -71,6 +76,7 @@ export default function ProductsPage() {
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,
         brandId: brandId || undefined,
+        isActive: isActiveFilter || undefined,
         lowStockOnly,
       }),
   });
@@ -309,6 +315,19 @@ export default function ProductsPage() {
               quickAddLabel={canCreate ? "Quick Add Brand" : undefined}
               onQuickAdd={canCreate ? () => setQuickBrandOpen(true) : undefined}
             />
+            <Select
+              aria-label="Product status"
+              value={isActiveFilter}
+              onChange={(e) => {
+                setIsActiveFilter(e.target.value as "" | "true" | "false");
+                setPage(1);
+              }}
+              className="w-32 h-9"
+            >
+              <option value="">All Status</option>
+              <option value="true">Active Only</option>
+              <option value="false">Inactive</option>
+            </Select>
             <Button
               variant={lowStockOnly ? "destructiveSoft" : "outline"}
               size="sm"
@@ -319,6 +338,23 @@ export default function ProductsPage() {
             >
               <AlertTriangle className="size-3.5" /> Low Stock Only
             </Button>
+            {(search || categoryId || subcategoryId || brandId || isActiveFilter || lowStockOnly) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setCategoryId("");
+                  setSubcategoryId("");
+                  setBrandId("");
+                  setIsActiveFilter("");
+                  setLowStockOnly(false);
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
           </>
         }
         pagination={productsQuery.data?.meta}

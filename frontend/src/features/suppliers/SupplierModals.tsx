@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { DatePicker } from "@/components/shared/DatePicker";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { suppliersService } from "@/services";
@@ -79,7 +80,7 @@ export function SupplierFormModal({
       onClose={onClose}
       title={editingSupplier ? `Edit Supplier: ${editingSupplier.name}` : "Add New Supplier"}
       subtitle="Track wholesale vendors, phone numbers, and payable due balances"
-      maxWidthClass="max-w-lg"
+      maxWidthClass="max-w-2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid sm:grid-cols-2 gap-3.5">
@@ -193,10 +194,16 @@ export function SupplierLedgerModal({
   onOpenPayment,
 }: SupplierLedgerModalProps) {
   const [tab, setTab] = useState<"unpaid" | "purchases" | "payments">("unpaid");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const ledgerQuery = useQuery({
-    queryKey: ["supplier-ledger", supplierId],
-    queryFn: () => suppliersService.getLedger(supplierId!),
+    queryKey: ["supplier-ledger", supplierId, fromDate, toDate],
+    queryFn: () =>
+      suppliersService.getLedger(supplierId!, {
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      }),
     enabled: Boolean(supplierId),
   });
 
@@ -216,7 +223,7 @@ export function SupplierLedgerModal({
       key: "no",
       header: "Receive No",
       render: (r) => (
-        <div>
+        <div className="whitespace-nowrap">
           <span className="font-mono font-bold text-primary">{r.purchaseNo}</span>
           {r.supplierInvoiceNo && (
             <p className="text-[10px] text-muted-foreground">Inv: {r.supplierInvoiceNo}</p>
@@ -227,20 +234,22 @@ export function SupplierLedgerModal({
     {
       key: "date",
       header: "Date",
-      render: (r) => <span className="text-muted-foreground">{r.purchaseDate}</span>,
+      render: (r) => <span className="text-muted-foreground whitespace-nowrap">{r.purchaseDate}</span>,
     },
     {
       key: "total",
       header: "Total",
       align: "right",
-      render: (r) => <span className="tabular-nums">{formatCurrency(r.totalAmount)}</span>,
+      render: (r) => <span className="tabular-nums whitespace-nowrap">{formatCurrency(r.totalAmount)}</span>,
     },
     {
       key: "paid",
       header: "Paid",
       align: "right",
       render: (r) => (
-        <span className="tabular-nums text-muted-foreground">{formatCurrency(r.paidAmount)}</span>
+        <span className="tabular-nums whitespace-nowrap text-muted-foreground">
+          {formatCurrency(r.paidAmount)}
+        </span>
       ),
     },
     {
@@ -248,7 +257,7 @@ export function SupplierLedgerModal({
       header: "Due",
       align: "right",
       render: (r) => (
-        <span className="tabular-nums font-bold text-amber-600 dark:text-amber-400">
+        <span className="tabular-nums whitespace-nowrap font-bold text-amber-600 dark:text-amber-400">
           {formatCurrency(r.dueAmount)}
         </span>
       ),
@@ -365,7 +374,7 @@ export function SupplierLedgerModal({
       onClose={onClose}
       title={supplier ? `${supplier.name} — Ledger & Payables` : "Supplier Ledger"}
       subtitle={supplier?.companyName ?? "Unpaid receives, recent stock-ins, and payment vouchers"}
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-6xl"
     >
       {ledgerQuery.isLoading ? (
         <p className="text-xs text-muted-foreground py-8 text-center">Loading supplier ledger...</p>
@@ -443,31 +452,56 @@ export function SupplierLedgerModal({
             </Card>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2">
-            <Button
-              size="xs"
-              variant={tab === "unpaid" ? "primary" : "ghost"}
-              onClick={() => setTab("unpaid")}
-            >
-              <Banknote className="size-3.5" />
-              Unpaid Receives ({unpaidReceives.length})
-            </Button>
-            <Button
-              size="xs"
-              variant={tab === "purchases" ? "primary" : "ghost"}
-              onClick={() => setTab("purchases")}
-            >
-              <FileText className="size-3.5" />
-              Recent Stock-Ins ({recentPurchases.length})
-            </Button>
-            <Button
-              size="xs"
-              variant={tab === "payments" ? "primary" : "ghost"}
-              onClick={() => setTab("payments")}
-            >
-              <Receipt className="size-3.5" />
-              Payment Vouchers ({recentPayments.length})
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="xs"
+                variant={tab === "unpaid" ? "primary" : "ghost"}
+                onClick={() => setTab("unpaid")}
+              >
+                <Banknote className="size-3.5" />
+                Unpaid Receives ({unpaidReceives.length})
+              </Button>
+              <Button
+                size="xs"
+                variant={tab === "purchases" ? "primary" : "ghost"}
+                onClick={() => setTab("purchases")}
+              >
+                <FileText className="size-3.5" />
+                Recent Stock-Ins ({recentPurchases.length})
+              </Button>
+              <Button
+                size="xs"
+                variant={tab === "payments" ? "primary" : "ghost"}
+                onClick={() => setTab("payments")}
+              >
+                <Receipt className="size-3.5" />
+                Payment Vouchers ({recentPayments.length})
+              </Button>
+            </div>
+
+            {tab !== "unpaid" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-36">
+                  <DatePicker value={fromDate} onChange={setFromDate} placeholder="From date" clearable />
+                </div>
+                <div className="w-36">
+                  <DatePicker value={toDate} onChange={setToDate} placeholder="To date" clearable />
+                </div>
+                {(fromDate || toDate) && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setFromDate("");
+                      setToDate("");
+                    }}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {tab === "unpaid" && (

@@ -45,6 +45,7 @@ export function CreateUserModal({ open, loading, onClose, onSubmit }: CreateUser
       onClose={onClose}
       title="Create New User Account"
       subtitle="Creates a Manager, Staff, or Owner account hashed with Argon2id."
+      maxWidthClass="max-w-2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
         <FieldWrapper label="Full Name" htmlFor="create-name" required>

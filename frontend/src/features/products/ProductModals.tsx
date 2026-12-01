@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Select } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { DatePicker } from "@/components/shared/DatePicker";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { formatDateTime } from "@/lib/utils";
@@ -91,7 +92,7 @@ export function ProductFormModal({
       onClose={onClose}
       title={editingProduct ? `Edit Product: ${editingProduct.name}` : "Add New Product"}
       subtitle="Piece-based setup with immutable auto SKU/Barcode and optional Bengali naming"
-      maxWidthClass="max-w-2xl"
+      maxWidthClass="max-w-3xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         {/* Identity Section */}
@@ -448,14 +449,20 @@ export function ProductStockHistoryModal({
   onClose: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [movementType, setMovementType] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const movementsQuery = useQuery({
-    queryKey: ["stock-movements", product?.id, page],
+    queryKey: ["stock-movements", product?.id, { page, movementType, fromDate, toDate }],
     queryFn: () =>
       stockMovementsService.list({
         productId: product!.id,
         page,
         limit: 10,
+        movementType: movementType || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
       }),
     enabled: Boolean(product),
   });
@@ -518,7 +525,7 @@ export function ProductStockHistoryModal({
       onClose={onClose}
       title={`Stock History: ${product?.name ?? ""}`}
       subtitle={`Current Stock: ${Number(product?.currentStock ?? 0)} ${product?.unitLabel ?? "pc"}`}
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-5xl"
     >
       <DataTable
         ariaLabel="Product stock movement history"
@@ -526,7 +533,63 @@ export function ProductStockHistoryModal({
         rows={movementsQuery.data?.data ?? []}
         rowKey={(m) => m.id}
         isLoading={movementsQuery.isLoading}
-        emptyMessage="No stock movements yet. Stock-in purchases will appear here."
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Movement type"
+              value={movementType}
+              onChange={(e) => {
+                setMovementType(e.target.value);
+                setPage(1);
+              }}
+              className="w-44 h-9"
+            >
+              <option value="">All Movements</option>
+              <option value="PURCHASE_IN">Stock In (+)</option>
+              <option value="SALE_OUT">Sale Out (-)</option>
+              <option value="PURCHASE_VOID_OUT">Receive Void (-)</option>
+              <option value="SALE_VOID_IN">Sale Void (+)</option>
+              <option value="ADJUSTMENT">Adjustment</option>
+            </Select>
+            <div className="w-36">
+              <DatePicker
+                value={fromDate}
+                onChange={(val) => {
+                  setFromDate(val);
+                  setPage(1);
+                }}
+                placeholder="From date"
+                clearable
+              />
+            </div>
+            <div className="w-36">
+              <DatePicker
+                value={toDate}
+                onChange={(val) => {
+                  setToDate(val);
+                  setPage(1);
+                }}
+                placeholder="To date"
+                clearable
+              />
+            </div>
+            {(movementType || fromDate || toDate) && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => {
+                  setMovementType("");
+                  setFromDate("");
+                  setToDate("");
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
+          </div>
+        }
+        emptyMessage="No stock movements match the selected filters."
         pagination={movementsQuery.data?.meta}
         onPageChange={setPage}
       />

@@ -27,6 +27,7 @@ export default function PurchasesPage() {
   const [search, setSearch] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
+  const [receiveStatus, setReceiveStatus] = useState("");
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -54,7 +55,7 @@ export default function PurchasesPage() {
   const purchasesQuery = useQuery({
     queryKey: [
       "purchases",
-      { page, search, supplierId, paymentStatus, unpaidOnly, fromDate, toDate },
+      { page, search, supplierId, paymentStatus, receiveStatus, unpaidOnly, fromDate, toDate },
     ],
     queryFn: () =>
       purchasesService.list({
@@ -63,6 +64,7 @@ export default function PurchasesPage() {
         search: search.trim() || undefined,
         supplierId: supplierId || undefined,
         paymentStatus: paymentStatus || undefined,
+        status: receiveStatus || undefined,
         unpaidOnly,
         from: fromDate || undefined,
         to: toDate || undefined,
@@ -319,10 +321,24 @@ export default function PurchasesPage() {
               }}
               className="w-32 h-9"
             >
-              <option value="">All Status</option>
+              <option value="">Pay: All</option>
               <option value="PAID">Paid</option>
               <option value="PARTIAL">Partial</option>
               <option value="DUE">Due</option>
+            </Select>
+
+            <Select
+              aria-label="Receive status"
+              value={receiveStatus}
+              onChange={(e) => {
+                setReceiveStatus(e.target.value);
+                setPage(1);
+              }}
+              className="w-36 h-9"
+            >
+              <option value="">Status: All</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="VOIDED">Voided</option>
             </Select>
 
             <div className="w-36">
@@ -360,9 +376,28 @@ export default function PurchasesPage() {
               Unpaid Only
             </Button>
 
+            {(search || supplierId || paymentStatus || receiveStatus || unpaidOnly || fromDate || toDate) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch("");
+                  setSupplierId("");
+                  setPaymentStatus("");
+                  setReceiveStatus("");
+                  setUnpaidOnly(false);
+                  setFromDate("");
+                  setToDate("");
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
+
             {selectedItems.length > 0 && (
               <Button size="sm" variant="ghost" onClick={() => setSelectedMap({})}>
-                Clear ({selectedItems.length})
+                Clear Pick ({selectedItems.length})
               </Button>
             )}
           </div>

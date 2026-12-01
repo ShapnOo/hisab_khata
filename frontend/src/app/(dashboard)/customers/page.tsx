@@ -28,6 +28,7 @@ export default function CustomersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [customerType, setCustomerType] = useState<CustomerType | "">("");
+  const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [withDueOnly, setWithDueOnly] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -45,13 +46,14 @@ export default function CustomersPage() {
   const canVoidReceipt = hasPermission("sales:void");
 
   const customersQuery = useQuery({
-    queryKey: ["customers", { page, search, customerType, withDueOnly }],
+    queryKey: ["customers", { page, search, customerType, isActiveFilter, withDueOnly }],
     queryFn: () =>
       customersService.list({
         page,
         limit: 15,
         search: search.trim() || undefined,
         customerType: customerType || undefined,
+        isActive: isActiveFilter || undefined,
         withDueOnly,
       }),
   });
@@ -236,6 +238,20 @@ export default function CustomersPage() {
               <option value="BOTH">Both</option>
             </Select>
 
+            <Select
+              aria-label="Account active status"
+              value={isActiveFilter}
+              onChange={(e) => {
+                setIsActiveFilter(e.target.value as "" | "true" | "false");
+                setPage(1);
+              }}
+              className="w-32 h-9"
+            >
+              <option value="">All Status</option>
+              <option value="true">Active Only</option>
+              <option value="false">Inactive Only</option>
+            </Select>
+
             <Button
               size="sm"
               variant={withDueOnly ? "primary" : "outline"}
@@ -246,6 +262,22 @@ export default function CustomersPage() {
             >
               {withDueOnly ? "Showing Baki Due Only" : "Baki Due Only"}
             </Button>
+
+            {(search || customerType || isActiveFilter || withDueOnly) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSearch("");
+                  setCustomerType("");
+                  setIsActiveFilter("");
+                  setWithDueOnly(false);
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
           </div>
         }
         pagination={customersQuery.data?.meta}

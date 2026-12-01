@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { DatePicker } from "@/components/shared/DatePicker";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { customersService, type SaveCustomerPayload } from "@/services";
@@ -80,7 +81,7 @@ export function CustomerFormModal({
       onClose={onClose}
       title={editingCustomer ? `Edit Customer: ${editingCustomer.name}` : "Add New Customer"}
       subtitle="Manage retail or wholesale buyer profiles, Baki credit limits, and opening Khata balances"
-      maxWidthClass="max-w-lg"
+      maxWidthClass="max-w-2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid sm:grid-cols-2 gap-3.5">
@@ -215,10 +216,16 @@ export function CustomerLedgerModal({
   onOpenReceipt,
 }: CustomerLedgerModalProps) {
   const [tab, setTab] = useState<"unpaid" | "sales" | "payments">("payments");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const ledgerQuery = useQuery({
-    queryKey: ["customer-ledger", customerId],
-    queryFn: () => customersService.getLedger(customerId!),
+    queryKey: ["customer-ledger", customerId, fromDate, toDate],
+    queryFn: () =>
+      customersService.getLedger(customerId!, {
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      }),
     enabled: Boolean(customerId),
   });
 
@@ -363,7 +370,7 @@ export function CustomerLedgerModal({
       onClose={onClose}
       title={customer ? `${customer.name} — Khata & Baki Ledger` : "Customer Khata Ledger"}
       subtitle={customer?.address ?? "Credit limit, unpaid Baki invoices, and collection receipts"}
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-6xl"
     >
       {ledgerQuery.isLoading ? (
         <p className="text-xs text-muted-foreground py-8 text-center">Loading customer Khata...</p>
@@ -443,31 +450,56 @@ export function CustomerLedgerModal({
             </Card>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2">
-            <Button
-              size="xs"
-              variant={tab === "payments" ? "primary" : "ghost"}
-              onClick={() => setTab("payments")}
-            >
-              <Receipt className="size-3.5" />
-              Baki Receipts ({recentPayments.length})
-            </Button>
-            <Button
-              size="xs"
-              variant={tab === "unpaid" ? "primary" : "ghost"}
-              onClick={() => setTab("unpaid")}
-            >
-              <Wallet className="size-3.5" />
-              Unpaid Invoices ({unpaidSales.length})
-            </Button>
-            <Button
-              size="xs"
-              variant={tab === "sales" ? "primary" : "ghost"}
-              onClick={() => setTab("sales")}
-            >
-              <FileText className="size-3.5" />
-              Recent Sales ({recentSales.length})
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="xs"
+                variant={tab === "payments" ? "primary" : "ghost"}
+                onClick={() => setTab("payments")}
+              >
+                <Receipt className="size-3.5" />
+                Baki Receipts ({recentPayments.length})
+              </Button>
+              <Button
+                size="xs"
+                variant={tab === "unpaid" ? "primary" : "ghost"}
+                onClick={() => setTab("unpaid")}
+              >
+                <Wallet className="size-3.5" />
+                Unpaid Invoices ({unpaidSales.length})
+              </Button>
+              <Button
+                size="xs"
+                variant={tab === "sales" ? "primary" : "ghost"}
+                onClick={() => setTab("sales")}
+              >
+                <FileText className="size-3.5" />
+                Recent Sales ({recentSales.length})
+              </Button>
+            </div>
+
+            {tab !== "unpaid" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-36">
+                  <DatePicker value={fromDate} onChange={setFromDate} placeholder="From date" clearable />
+                </div>
+                <div className="w-36">
+                  <DatePicker value={toDate} onChange={setToDate} placeholder="To date" clearable />
+                </div>
+                {(fromDate || toDate) && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setFromDate("");
+                      setToDate("");
+                    }}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {tab === "payments" && (
