@@ -81,6 +81,15 @@ export interface AuditLogRecord {
   createdAt: string;
 }
 
+export interface BrandRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  productCount?: number;
+  createdAt: string;
+}
+
 export interface CategoryRecord {
   id: string;
   parentId: string | null;
@@ -99,9 +108,12 @@ export interface ProductRecord {
   categoryName: string | null;
   subcategoryId: string | null;
   subcategoryName: string | null;
+  brandId: string | null;
+  brandName: string | null;
   sku: string;
   barcode: string | null;
   name: string;
+  nameBn: string | null;
   description: string | null;
   unitLabel: string;
   suggestedSinglePrice: string;

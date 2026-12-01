@@ -55,10 +55,10 @@ export const SIDEBAR_NAV: NavItem[] = [
         description: "Piece-based catalog with Single & Wholesale suggested rates",
       },
       {
-        label: "Categories & Subcategories",
+        label: "Categories & Brands",
         href: "/categories",
         permission: "products:read",
-        description: "Add, organize, and delete categories & subcategories",
+        description: "Add, organize, and delete categories, subcategories & brands",
       },
       {
         label: "Stock-In / Purchases",

@@ -367,11 +367,18 @@ export function PurchasePaymentSummaryCard({
   const paidNum = Math.max(0, Number(paidAmount) || 0);
   const clampedPaid = Math.min(paidNum, grandTotal);
   const remainingDue = Math.max(0, grandTotal - clampedPaid);
+  const payModeBadge =
+    grandTotal <= 0 || clampedPaid <= 0
+      ? { label: "DUE (Full Baki)", variant: "warning" as const }
+      : remainingDue <= 0.001
+        ? { label: "PAID (Full)", variant: "success" as const }
+        : { label: "PARTIAL", variant: "amber" as const };
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Receive Total & Payment</CardTitle>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle>Receive Total &amp; Payment</CardTitle>
+        <Badge variant={payModeBadge.variant}>{payModeBadge.label}</Badge>
       </CardHeader>
       <CardContent className="space-y-3.5 text-xs">
         <div className="rounded-xl bg-secondary/40 border border-border p-3 space-y-1.5">
@@ -402,9 +409,17 @@ export function PurchasePaymentSummaryCard({
             type="button"
             variant="outline"
             size="xs"
+            onClick={() => onPaidAmountChange((grandTotal * 0.5).toFixed(2))}
+          >
+            Partial (50%)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
             onClick={() => onPaidAmountChange("0")}
           >
-            Full Due (Pay Later)
+            Full Due (Baki)
           </Button>
         </div>
 

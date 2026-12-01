@@ -13,6 +13,7 @@
     "db:generate": "npm run build && drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx src/db/seeds/seed.ts",
+    "db:seed:demo": "tsx src/db/seeds/demoSeed.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

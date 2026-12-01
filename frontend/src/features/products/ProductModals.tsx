@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Select } from "@/components/ui/FormField";
@@ -11,15 +11,22 @@ import { NativeModal } from "@/components/shared/NativeModal";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { formatDateTime } from "@/lib/utils";
 import { stockMovementsService, type SaveProductPayload } from "@/services";
-import type { CategoryRecord, ProductRecord, StockMovementRecord } from "@/types/api";
+import type {
+  BrandRecord,
+  CategoryRecord,
+  ProductRecord,
+  StockMovementRecord,
+} from "@/types/api";
 
 export interface ProductFormModalProps {
   open: boolean;
   editingProduct: ProductRecord | null;
   categories: CategoryRecord[];
+  brands?: BrandRecord[];
   loading: boolean;
   onClose: () => void;
   onQuickAddCategory: (defaultParentId?: string | null) => void;
+  onQuickAddBrand?: () => void;
   onSubmit: (payload: SaveProductPayload) => void;
 }
 
@@ -27,14 +34,18 @@ export function ProductFormModal({
   open,
   editingProduct,
   categories,
+  brands = [],
   loading,
   onClose,
   onQuickAddCategory,
+  onQuickAddBrand,
   onSubmit,
 }: ProductFormModalProps) {
   const [name, setName] = useState(editingProduct?.name ?? "");
+  const [nameBn, setNameBn] = useState(editingProduct?.nameBn ?? "");
   const [categoryId, setCategoryId] = useState(editingProduct?.categoryId ?? "");
   const [subcategoryId, setSubcategoryId] = useState(editingProduct?.subcategoryId ?? "");
+  const [brandId, setBrandId] = useState(editingProduct?.brandId ?? "");
   const [unitLabel, setUnitLabel] = useState(editingProduct?.unitLabel ?? "pc");
   const [suggestedSinglePrice, setSuggestedSinglePrice] = useState(
     editingProduct?.suggestedSinglePrice ?? "",
@@ -43,37 +54,31 @@ export function ProductFormModal({
     editingProduct?.suggestedBulkPrice ?? "",
   );
   const [showOptional, setShowOptional] = useState(false);
-  const [sku, setSku] = useState(editingProduct?.sku ?? "");
-  const [barcode, setBarcode] = useState(editingProduct?.barcode ?? "");
   const [reorderLevel, setReorderLevel] = useState(editingProduct?.reorderLevel ?? "5");
   const [minSinglePrice, setMinSinglePrice] = useState(editingProduct?.minSinglePrice ?? "");
   const [minBulkPrice, setMinBulkPrice] = useState(editingProduct?.minBulkPrice ?? "");
 
   const parentCategoryOptions = categories
     .filter((c) => !c.parentId)
-    .map((c) => ({
-      value: c.id,
-      label: c.name,
-    }));
+    .map((c) => ({ value: c.id, label: c.name }));
 
   const subcategoryOptions = categories
     .filter((c) => Boolean(categoryId) && c.parentId === categoryId)
-    .map((c) => ({
-      value: c.id,
-      label: c.name,
-    }));
+    .map((c) => ({ value: c.id, label: c.name }));
+
+  const brandOptions = brands.map((b) => ({ value: b.id, label: b.name }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmit({
       name: name.trim(),
+      nameBn: nameBn.trim() || null,
       categoryId: categoryId || null,
       subcategoryId: subcategoryId || null,
+      brandId: brandId || null,
       unitLabel,
       suggestedSinglePrice: Number(suggestedSinglePrice),
       suggestedBulkPrice: Number(suggestedBulkPrice),
-      ...(sku.trim() ? { sku: sku.trim() } : editingProduct ? {} : { sku: null }),
-      barcode: barcode.trim() || null,
       reorderLevel: Number(reorderLevel || 5),
       minSinglePrice: minSinglePrice ? Number(minSinglePrice) : null,
       minBulkPrice: minBulkPrice ? Number(minBulkPrice) : null,
@@ -85,63 +90,129 @@ export function ProductFormModal({
       open={open}
       onClose={onClose}
       title={editingProduct ? `Edit Product: ${editingProduct.name}` : "Add New Product"}
-      subtitle="Simple piece-based setup with suggested Single & Wholesale prices."
+      subtitle="Piece-based setup with immutable auto SKU/Barcode and optional Bengali naming"
+      maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-        <FieldWrapper label="Product Name" htmlFor="prod-name" required>
-          <Input
-            id="prod-name"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Samsung 25W Adapter"
-          />
-        </FieldWrapper>
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        {/* Identity Section */}
+        <div className="space-y-3 rounded-xl border border-border/80 bg-card p-3.5">
+          <div>
+            <h4 className="font-extrabold text-sm text-foreground">Identity</h4>
+            <p className="text-[11px] text-muted-foreground">
+              Powers search, barcode lookup, catalog naming, and category defaults.
+            </p>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <FieldWrapper label="Category (Optional)">
-            <SearchableSelect
-              options={parentCategoryOptions}
-              value={categoryId}
-              onChange={(nextId) => {
-                setCategoryId(nextId);
-                setSubcategoryId("");
-              }}
-              clearable
-              placeholder="Select category..."
-              quickAddLabel="Quick Add Category"
-              onQuickAdd={() => onQuickAddCategory(null)}
-            />
-          </FieldWrapper>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FieldWrapper label="NAME" htmlFor="prod-name" required>
+              <Input
+                id="prod-name"
+                required
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter product name"
+              />
+            </FieldWrapper>
 
-          <FieldWrapper label="Subcategory (Optional)">
-            <SearchableSelect
-              options={subcategoryOptions}
-              value={subcategoryId}
-              onChange={setSubcategoryId}
-              clearable
-              disabled={!categoryId}
-              placeholder={categoryId ? "Select subcategory..." : "Pick category first"}
-              quickAddLabel={categoryId ? "Quick Add Subcategory" : undefined}
-              onQuickAdd={categoryId ? () => onQuickAddCategory(categoryId) : undefined}
-            />
-          </FieldWrapper>
+            <FieldWrapper label="NAME (BENGALI)" htmlFor="prod-name-bn">
+              <Input
+                id="prod-name-bn"
+                value={nameBn}
+                onChange={(e) => setNameBn(e.target.value)}
+                placeholder="Enter product name in Bengali (optional)"
+              />
+            </FieldWrapper>
 
-          <FieldWrapper label="Counting Unit" htmlFor="prod-unit" required>
-            <Select
-              id="prod-unit"
-              value={unitLabel}
-              onChange={(e) => setUnitLabel(e.target.value)}
+            <FieldWrapper
+              label="SKU (View-only)"
+              htmlFor="prod-sku"
+              hint="Auto-generated & unchangeable"
             >
-              <option value="pc">pc (Piece)</option>
-              <option value="kg">kg (Kilogram)</option>
-              <option value="ltr">ltr (Litre)</option>
-              <option value="mtr">mtr (Metre)</option>
-            </Select>
-          </FieldWrapper>
+              <Input
+                id="prod-sku"
+                readOnly
+                disabled
+                value={editingProduct ? editingProduct.sku : "Auto-generated on save"}
+                rightSlot={<Lock className="size-3.5 text-muted-foreground" />}
+                className="font-mono bg-muted/60 text-muted-foreground cursor-not-allowed"
+              />
+            </FieldWrapper>
+
+            <FieldWrapper
+              label="BARCODE (View-only)"
+              htmlFor="prod-barcode"
+              hint="Auto-generated & unchangeable"
+            >
+              <Input
+                id="prod-barcode"
+                readOnly
+                disabled
+                value={
+                  editingProduct ? (editingProduct.barcode ?? "—") : "Auto-generated on save"
+                }
+                rightSlot={<Lock className="size-3.5 text-muted-foreground" />}
+                className="font-mono bg-muted/60 text-muted-foreground cursor-not-allowed"
+              />
+            </FieldWrapper>
+
+            <FieldWrapper label="CATEGORY (Optional)">
+              <SearchableSelect
+                options={parentCategoryOptions}
+                value={categoryId}
+                onChange={(nextId) => {
+                  setCategoryId(nextId);
+                  setSubcategoryId("");
+                }}
+                clearable
+                placeholder="Select Category"
+                quickAddLabel="Quick Add Category"
+                onQuickAdd={() => onQuickAddCategory(null)}
+              />
+            </FieldWrapper>
+
+            <FieldWrapper label="SUB CATEGORY (Optional)">
+              <SearchableSelect
+                options={subcategoryOptions}
+                value={subcategoryId}
+                onChange={setSubcategoryId}
+                clearable
+                disabled={!categoryId}
+                placeholder={categoryId ? "Select Sub Category" : "Select Category first"}
+                quickAddLabel={categoryId ? "Quick Add Subcategory" : undefined}
+                onQuickAdd={categoryId ? () => onQuickAddCategory(categoryId) : undefined}
+              />
+            </FieldWrapper>
+
+            <FieldWrapper label="BRAND (Optional)">
+              <SearchableSelect
+                options={brandOptions}
+                value={brandId}
+                onChange={setBrandId}
+                clearable
+                placeholder="Select Brand"
+                quickAddLabel={onQuickAddBrand ? "Quick Add Brand" : undefined}
+                onQuickAdd={onQuickAddBrand}
+              />
+            </FieldWrapper>
+
+            <FieldWrapper label="COUNTING UNIT" htmlFor="prod-unit" required>
+              <Select
+                id="prod-unit"
+                value={unitLabel}
+                onChange={(e) => setUnitLabel(e.target.value)}
+              >
+                <option value="pc">pc (Piece)</option>
+                <option value="kg">kg (Kilogram)</option>
+                <option value="ltr">ltr (Litre)</option>
+                <option value="mtr">mtr (Metre)</option>
+              </Select>
+            </FieldWrapper>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-muted/30 border border-border/70">
+        {/* Suggested Prices */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-muted/30 border border-border/70">
           <FieldWrapper
             label="Single Sale Price (Suggested)"
             htmlFor="prod-single-price"
@@ -185,33 +256,11 @@ export function ProductFormModal({
           className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline"
         >
           {showOptional ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          Optional Details (SKU, Barcode, Low Stock Alert, Floor Prices)
+          Optional Stock &amp; Floor Settings (Low Stock Alert, Min Single / Bulk)
         </button>
 
         {showOptional && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl border border-border/60 bg-muted/20">
-            <FieldWrapper
-              label="SKU (Auto if blank)"
-              htmlFor="prod-sku"
-              hint="Leave empty to auto-generate"
-            >
-              <Input
-                id="prod-sku"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="HK-AUTO"
-              />
-            </FieldWrapper>
-
-            <FieldWrapper label="Barcode (Optional)" htmlFor="prod-barcode">
-              <Input
-                id="prod-barcode"
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                placeholder="Scan or type barcode"
-              />
-            </FieldWrapper>
-
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl border border-border/60 bg-muted/20">
             <FieldWrapper label="Low Stock Alert Qty" htmlFor="prod-reorder">
               <Input
                 id="prod-reorder"
@@ -223,30 +272,29 @@ export function ProductFormModal({
               />
             </FieldWrapper>
 
-            <div className="grid grid-cols-2 gap-2">
-              <FieldWrapper label="Min Single" htmlFor="prod-min-single">
-                <Input
-                  id="prod-min-single"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={minSinglePrice}
-                  onChange={(e) => setMinSinglePrice(e.target.value)}
-                  placeholder="Optional"
-                />
-              </FieldWrapper>
-              <FieldWrapper label="Min Bulk" htmlFor="prod-min-bulk">
-                <Input
-                  id="prod-min-bulk"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={minBulkPrice}
-                  onChange={(e) => setMinBulkPrice(e.target.value)}
-                  placeholder="Optional"
-                />
-              </FieldWrapper>
-            </div>
+            <FieldWrapper label="Min Single (Optional)" htmlFor="prod-min-single">
+              <Input
+                id="prod-min-single"
+                type="number"
+                step="0.01"
+                min="0"
+                value={minSinglePrice}
+                onChange={(e) => setMinSinglePrice(e.target.value)}
+                placeholder="Optional"
+              />
+            </FieldWrapper>
+
+            <FieldWrapper label="Min Bulk (Optional)" htmlFor="prod-min-bulk">
+              <Input
+                id="prod-min-bulk"
+                type="number"
+                step="0.01"
+                min="0"
+                value={minBulkPrice}
+                onChange={(e) => setMinBulkPrice(e.target.value)}
+                placeholder="Optional"
+              />
+            </FieldWrapper>
           </div>
         )}
 
@@ -335,6 +383,56 @@ export function QuickCategoryModal({
           </Button>
           <Button type="submit" size="sm" loading={loading}>
             {isSub ? "Save Subcategory" : "Save Category"}
+          </Button>
+        </div>
+      </form>
+    </NativeModal>
+  );
+}
+
+export function QuickBrandModal({
+  open,
+  loading,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  loading: boolean;
+  onClose: () => void;
+  onSubmit: (name: string) => void;
+}) {
+  const [name, setName] = useState("");
+
+  return (
+    <NativeModal
+      open={open}
+      onClose={onClose}
+      title="Quick Add Brand"
+      maxWidthClass="max-w-sm"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit(name.trim());
+        }}
+        className="space-y-3.5 text-xs"
+      >
+        <FieldWrapper label="Brand Name" htmlFor="quick-brand-name" required>
+          <Input
+            id="quick-brand-name"
+            required
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Samsung, Anker, Baseus"
+          />
+        </FieldWrapper>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" loading={loading}>
+            Save Brand
           </Button>
         </div>
       </form>

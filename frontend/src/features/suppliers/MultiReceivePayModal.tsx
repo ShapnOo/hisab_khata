@@ -377,26 +377,73 @@ export function MultiReceivePayModal({
                           {formatCurrency(row.dueAmount)}
                         </td>
                         <td className="py-2 px-2.5 text-right">
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            max={row.dueNum}
-                            disabled={!row.checked}
-                            value={row.amountStr}
-                            onChange={(e) =>
-                              rotateKeyAndSetOverrides((prev) => ({
-                                ...prev,
-                                [row.id]: {
-                                  checked: true,
-                                  amount: e.target.value,
-                                },
-                              }))
-                            }
-                            className={`h-7 text-right tabular-nums ${
-                              row.isInvalid ? "border-destructive text-destructive" : ""
-                            }`}
-                          />
+                          <div className="space-y-1">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              max={row.dueNum}
+                              disabled={!row.checked}
+                              value={row.amountStr}
+                              onChange={(e) =>
+                                rotateKeyAndSetOverrides((prev) => ({
+                                  ...prev,
+                                  [row.id]: {
+                                    checked: true,
+                                    amount: e.target.value,
+                                  },
+                                }))
+                              }
+                              className={`h-7 text-right tabular-nums ${
+                                row.isInvalid ? "border-destructive text-destructive" : ""
+                              }`}
+                            />
+                            {row.checked && !row.isInvalid && (
+                              <div className="flex items-center justify-end gap-1 text-[10px]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    rotateKeyAndSetOverrides((prev) => ({
+                                      ...prev,
+                                      [row.id]: {
+                                        checked: true,
+                                        amount: (row.dueNum * 0.5).toFixed(2),
+                                      },
+                                    }))
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-secondary hover:bg-secondary/80 font-semibold text-foreground"
+                                >
+                                  50%
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    rotateKeyAndSetOverrides((prev) => ({
+                                      ...prev,
+                                      [row.id]: {
+                                        checked: true,
+                                        amount: row.dueNum.toFixed(2),
+                                      },
+                                    }))
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-secondary hover:bg-secondary/80 font-semibold text-foreground"
+                                >
+                                  Full
+                                </button>
+                                <span
+                                  className={
+                                    row.amountNum >= row.dueNum - 0.005
+                                      ? "font-bold text-emerald-600 dark:text-emerald-400"
+                                      : "font-bold text-amber-600 dark:text-amber-400"
+                                  }
+                                >
+                                  {row.amountNum >= row.dueNum - 0.005
+                                    ? "FULL"
+                                    : `PARTIAL · Left ${formatCurrency(Math.max(0, row.dueNum - row.amountNum))}`}
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

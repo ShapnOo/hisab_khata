@@ -13,11 +13,13 @@ import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import {
   ProductFormModal,
   ProductStockHistoryModal,
+  QuickBrandModal,
   QuickCategoryModal,
 } from "@/features/products/ProductModals";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/utils";
 import {
+  brandsService,
   categoriesService,
   productsService,
   type SaveProductPayload,
@@ -33,6 +35,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
+  const [brandId, setBrandId] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -41,6 +44,7 @@ export default function ProductsPage() {
     open: boolean;
     defaultParentId: string | null;
   }>({ open: false, defaultParentId: null });
+  const [quickBrandOpen, setQuickBrandOpen] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<ProductRecord | null>(null);
 
   const canCreate = hasPermission("products:create");
@@ -52,8 +56,13 @@ export default function ProductsPage() {
     queryFn: () => categoriesService.list({ limit: 100, activeOnly: true }),
   });
 
+  const brandsQuery = useQuery({
+    queryKey: ["brands"],
+    queryFn: () => brandsService.list({ limit: 100, activeOnly: true }),
+  });
+
   const productsQuery = useQuery({
-    queryKey: ["products", { page, search, categoryId, subcategoryId, lowStockOnly }],
+    queryKey: ["products", { page, search, categoryId, subcategoryId, brandId, lowStockOnly }],
     queryFn: () =>
       productsService.list({
         page,
@@ -61,6 +70,7 @@ export default function ProductsPage() {
         search: search.trim() || undefined,
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,
+        brandId: brandId || undefined,
         lowStockOnly,
       }),
   });
@@ -90,20 +100,26 @@ export default function ProductsPage() {
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Failed to save"),
   });
 
+  const quickBrandMutation = useMutation({
+    mutationFn: (name: string) => brandsService.create({ name }),
+    onSuccess: () => {
+      toast.success("Brand saved cleanly");
+      setQuickBrandOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["brands"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Failed to save brand"),
+  });
+
   const allCategories = categoriesQuery.data?.data ?? [];
+  const allBrands = brandsQuery.data?.data ?? [];
+
   const categoryOptions = allCategories
     .filter((c) => !c.parentId)
-    .map((c) => ({
-      value: c.id,
-      label: c.name,
-    }));
+    .map((c) => ({ value: c.id, label: c.name }));
   const subcategoryOptions = allCategories
     .filter((c) => Boolean(c.parentId) && (!categoryId || c.parentId === categoryId))
-    .map((c) => ({
-      value: c.id,
-      label: c.name,
-      sublabel: c.parentName ?? undefined,
-    }));
+    .map((c) => ({ value: c.id, label: c.name, sublabel: c.parentName ?? undefined }));
+  const brandOptions = allBrands.map((b) => ({ value: b.id, label: b.name }));
 
   const columns: DataTableColumn<ProductRecord>[] = [
     {
@@ -111,9 +127,18 @@ export default function ProductsPage() {
       header: "Product",
       render: (p) => (
         <div>
-          <div className="font-bold text-foreground">{p.name}</div>
+          <div className="font-bold text-foreground">
+            {p.name}
+            {p.nameBn && (
+              <span className="ml-1.5 font-normal text-[11px] text-muted-foreground">
+                ({p.nameBn})
+              </span>
+            )}
+          </div>
           <div className="text-[10px] text-muted-foreground font-mono">
             {p.sku}
+            {p.barcode ? ` · ${p.barcode}` : ""}
+            {p.brandName ? ` · ${p.brandName}` : ""}
             {p.categoryName ? ` · ${p.categoryName}` : ""}
             {p.subcategoryName ? ` > ${p.subcategoryName}` : ""}
           </div>
@@ -202,7 +227,7 @@ export default function ProductsPage() {
       <PageHeader
         icon={Package}
         title="Product Catalog (Single & Wholesale)"
-        subtitle="Set suggested Single and Wholesale prices per piece — override anytime during sale."
+        subtitle="Immutable SKU/Barcode with Bengali naming, Categories, Brands, and suggested Single & Wholesale rates."
         actions={
           <>
             <Link
@@ -210,7 +235,7 @@ export default function ProductsPage() {
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 h-8 text-xs font-bold text-foreground hover:bg-secondary/60 transition-colors"
             >
               <FolderTree className="size-3.5" />
-              Categories
+              Categories &amp; Brands
             </Link>
             {canCreate && (
               <Button
@@ -239,11 +264,11 @@ export default function ProductsPage() {
           setSearch(val);
           setPage(1);
         }}
-        searchPlaceholder="Search product name, SKU, or barcode..."
+        searchPlaceholder="Search name, Bengali name, SKU, or barcode..."
         filters={
           <>
             <SearchableSelect
-              className="w-44"
+              className="w-40"
               options={categoryOptions}
               value={categoryId}
               onChange={(val) => {
@@ -261,7 +286,7 @@ export default function ProductsPage() {
               }
             />
             <SearchableSelect
-              className="w-44"
+              className="w-40"
               options={subcategoryOptions}
               value={subcategoryId}
               onChange={(val) => {
@@ -270,6 +295,19 @@ export default function ProductsPage() {
               }}
               clearable
               placeholder="All subcategories..."
+            />
+            <SearchableSelect
+              className="w-36"
+              options={brandOptions}
+              value={brandId}
+              onChange={(val) => {
+                setBrandId(val);
+                setPage(1);
+              }}
+              clearable
+              placeholder="All brands..."
+              quickAddLabel={canCreate ? "Quick Add Brand" : undefined}
+              onQuickAdd={canCreate ? () => setQuickBrandOpen(true) : undefined}
             />
             <Button
               variant={lowStockOnly ? "destructiveSoft" : "outline"}
@@ -292,6 +330,7 @@ export default function ProductsPage() {
         open={formOpen}
         editingProduct={editingProduct}
         categories={allCategories}
+        brands={allBrands}
         loading={saveProductMutation.isPending}
         onClose={() => {
           setFormOpen(false);
@@ -300,6 +339,7 @@ export default function ProductsPage() {
         onQuickAddCategory={(parentId) =>
           setQuickCatState({ open: true, defaultParentId: parentId ?? null })
         }
+        onQuickAddBrand={() => setQuickBrandOpen(true)}
         onSubmit={(payload) => saveProductMutation.mutate(payload)}
       />
 
@@ -311,6 +351,14 @@ export default function ProductsPage() {
         loading={quickCatMutation.isPending}
         onClose={() => setQuickCatState({ open: false, defaultParentId: null })}
         onSubmit={(payload) => quickCatMutation.mutate(payload)}
+      />
+
+      <QuickBrandModal
+        key={quickBrandOpen ? "brand-open" : "brand-closed"}
+        open={quickBrandOpen}
+        loading={quickBrandMutation.isPending}
+        onClose={() => setQuickBrandOpen(false)}
+        onSubmit={(name) => quickBrandMutation.mutate(name)}
       />
 
       <ProductStockHistoryModal

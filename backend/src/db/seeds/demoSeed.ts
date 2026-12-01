@@ -1,0 +1,572 @@
+import { pathToFileURL } from "node:url";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { db, closeDatabasePool } from "../../config/database.js";
+import { env } from "../../config/env.js";
+import { logger } from "../../config/logger.js";
+import { dec, toMoneyString, toQtyString } from "../../common/utils/decimal.js";
+import {
+  brands,
+  categories,
+  products,
+  purchaseItems,
+  purchases,
+  stockMovements,
+  supplierPaymentAllocations,
+  supplierPayments,
+  suppliers,
+  users,
+} from "../schema/index.js";
+import { seedCoreRbacAndOwner } from "./seed.js";
+
+async function findOrCreateBrand(name: string, description: string): Promise<string> {
+  const existing = await db
+    .select({ id: brands.id })
+    .from(brands)
+    .where(sql`lower(${brands.name}) = ${name.toLowerCase()}`)
+    .limit(1);
+  if (existing[0]) return existing[0].id;
+
+  const inserted = await db.insert(brands).values({ name, description }).returning({ id: brands.id });
+  return inserted[0]!.id;
+}
+
+async function findOrCreateCategory(
+  name: string,
+  parentId: string | null,
+  description: string,
+): Promise<string> {
+  const existing = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      and(
+        sql`lower(${categories.name}) = ${name.toLowerCase()}`,
+        parentId ? eq(categories.parentId, parentId) : isNull(categories.parentId),
+      ),
+    )
+    .limit(1);
+  if (existing[0]) return existing[0].id;
+
+  const inserted = await db
+    .insert(categories)
+    .values({ name, parentId, description })
+    .returning({ id: categories.id });
+  return inserted[0]!.id;
+}
+
+export async function seedDemoBusinessData(): Promise<void> {
+  await seedCoreRbacAndOwner();
+
+  const existingDemo = await db
+    .select({ id: purchases.id })
+    .from(purchases)
+    .where(eq(purchases.purchaseNo, "PUR-DEMO-1001"))
+    .limit(1);
+
+  if (existingDemo.length > 0) {
+    logger.info("Demo data already seeded (PUR-DEMO-1001 exists); skipping duplicate creation");
+    return;
+  }
+
+  const ownerEmail = env.SEED_OWNER_EMAIL.trim().toLowerCase();
+  const ownerRows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, ownerEmail))
+    .limit(1);
+  const actorId = ownerRows[0]?.id;
+  if (!actorId) {
+    throw new Error("Seed owner account missing; run seedCoreRbacAndOwner first");
+  }
+
+  // 1. Brands
+  const brandSamsung = await findOrCreateBrand("Samsung", "Official adapters and accessories");
+  const brandAnker = await findOrCreateBrand("Anker", "Premium charging & power banks");
+  const brandBaseus = await findOrCreateBrand("Baseus", "Fast cables & USB hubs");
+  const brandXiaomi = await findOrCreateBrand("Xiaomi", "Audio & smart gadgets");
+  const brandOraimo = await findOrCreateBrand("Oraimo", "Budget earphones & accessories");
+  const brandA4Tech = await findOrCreateBrand("A4Tech", "Computer peripherals");
+
+  // 2. Categories & Subcategories
+  const catMobile = await findOrCreateCategory(
+    "Mobile Accessories",
+    null,
+    "Chargers, cables, and portable power",
+  );
+  const subChargers = await findOrCreateCategory(
+    "Fast Chargers",
+    catMobile,
+    "PD & QC wall adapters",
+  );
+  const subCables = await findOrCreateCategory(
+    "Data Cables",
+    catMobile,
+    "Type-C & Lightning cables",
+  );
+  const subPowerBanks = await findOrCreateCategory(
+    "Power Banks",
+    catMobile,
+    "10000mAh & 20000mAh backups",
+  );
+
+  const catAudio = await findOrCreateCategory(
+    "Audio & Gadgets",
+    null,
+    "Wireless earbuds, neckbands & speakers",
+  );
+  const subTws = await findOrCreateCategory("TWS Earbuds", catAudio, "True wireless stereo earbuds");
+  const subNeckbands = await findOrCreateCategory("Neckbands", catAudio, "Bluetooth neckbands");
+  const subSpeakers = await findOrCreateCategory(
+    "Bluetooth Speakers",
+    catAudio,
+    "Portable wireless speakers",
+  );
+
+  const catComputer = await findOrCreateCategory(
+    "Computer & Office",
+    null,
+    "Office peripherals & hubs",
+  );
+  const subPeripherals = await findOrCreateCategory(
+    "Keyboards & Mouse",
+    catComputer,
+    "Wired & wireless input devices",
+  );
+  const subHubs = await findOrCreateCategory("USB Hubs", catComputer, "Multi-port Type-C & USB hubs");
+
+  // 3. Products (with initial baseline prices; receives below will update stock & latest prices)
+  const productSeeds = [
+    {
+      sku: "HK-100101",
+      barcode: "5442912",
+      name: "Samsung 25W PD Adapter",
+      nameBn: "স্যামসাং ২৫ ওয়াট চার্জার",
+      categoryId: catMobile,
+      subcategoryId: subChargers,
+      brandId: brandSamsung,
+      single: 1350,
+      bulk: 1120,
+      reorderLevel: 6,
+    },
+    {
+      sku: "HK-100102",
+      barcode: "5442918",
+      name: "Baseus 100W Type-C Cable",
+      nameBn: "বেসাস ১০০ ওয়াট টাইপ-সি ক্যাবল",
+      categoryId: catMobile,
+      subcategoryId: subCables,
+      brandId: brandBaseus,
+      single: 480,
+      bulk: 370,
+      reorderLevel: 10,
+    },
+    {
+      sku: "HK-100103",
+      barcode: "5442925",
+      name: "Anker PowerCore 10000mAh",
+      nameBn: "অ্যাঙ্কার ১০০০০ এমএএইচ পাওয়ার ব্যাংক",
+      categoryId: catMobile,
+      subcategoryId: subPowerBanks,
+      brandId: brandAnker,
+      single: 2200,
+      bulk: 1850,
+      reorderLevel: 4,
+    },
+    {
+      sku: "HK-100104",
+      barcode: "5442931",
+      name: "Xiaomi Redmi Buds 5",
+      nameBn: "শাওমি রেডমি বাডস ৫",
+      categoryId: catAudio,
+      subcategoryId: subTws,
+      brandId: brandXiaomi,
+      single: 2650,
+      bulk: 2250,
+      reorderLevel: 5,
+    },
+    {
+      sku: "HK-100105",
+      barcode: "5442947",
+      name: "Oraimo Shark 4 Neckband",
+      nameBn: "ওরাইমো শার্ক ৪ নেকব্যান্ড",
+      categoryId: catAudio,
+      subcategoryId: subNeckbands,
+      brandId: brandOraimo,
+      single: 1050,
+      bulk: 890,
+      reorderLevel: 5,
+    },
+    {
+      sku: "HK-100106",
+      barcode: "5442953",
+      name: "Portable Mini Bluetooth Speaker",
+      nameBn: "মিনি ব্লুটুথ স্পিকার",
+      categoryId: catAudio,
+      subcategoryId: subSpeakers,
+      brandId: null,
+      single: 3100,
+      bulk: 2650,
+      reorderLevel: 3,
+    },
+    {
+      sku: "HK-100107",
+      barcode: "5442964",
+      name: "A4Tech OP-720 Optical Mouse",
+      nameBn: "এ৪টেক অপটিক্যাল মাউস",
+      categoryId: catComputer,
+      subcategoryId: subPeripherals,
+      brandId: brandA4Tech,
+      single: 380,
+      bulk: 310,
+      reorderLevel: 8,
+    },
+    {
+      sku: "HK-100108",
+      barcode: "5442979",
+      name: "Baseus 4-Port USB 3.0 Hub",
+      nameBn: "বেসাস ৪ পোর্ট ইউএসবি হাব",
+      categoryId: catComputer,
+      subcategoryId: subHubs,
+      brandId: brandBaseus,
+      single: 820,
+      bulk: 680,
+      reorderLevel: 10,
+    },
+  ];
+
+  const productIdBySku = new Map<string, string>();
+  for (const p of productSeeds) {
+    const existing = await db
+      .select({ id: products.id })
+      .from(products)
+      .where(eq(products.sku, p.sku))
+      .limit(1);
+    if (existing[0]) {
+      productIdBySku.set(p.sku, existing[0].id);
+      continue;
+    }
+
+    const inserted = await db
+      .insert(products)
+      .values({
+        sku: p.sku,
+        barcode: p.barcode,
+        name: p.name,
+        nameBn: p.nameBn,
+        categoryId: p.categoryId,
+        subcategoryId: p.subcategoryId,
+        brandId: p.brandId,
+        unitLabel: "pc",
+        suggestedSinglePrice: toMoneyString(p.single),
+        suggestedBulkPrice: toMoneyString(p.bulk),
+        reorderLevel: toQtyString(p.reorderLevel),
+        createdBy: actorId,
+      })
+      .returning({ id: products.id });
+    productIdBySku.set(p.sku, inserted[0]!.id);
+  }
+
+  // 4. Suppliers
+  const supRahim = (
+    await db
+      .insert(suppliers)
+      .values({
+        name: "M/S Rahim Electronics",
+        phone: "01711234567",
+        companyName: "Sundarban Square Super Market",
+        address: "Shop 42, Ground Floor, Gulistan, Dhaka",
+        notes: "Primary Samsung & Baseus importer",
+        createdBy: actorId,
+      })
+      .returning({ id: suppliers.id })
+  )[0]!.id;
+
+  const supBismillah = (
+    await db
+      .insert(suppliers)
+      .values({
+        name: "Bismillah Gadget Wholesale",
+        phone: "01819876543",
+        companyName: "Motaleb Plaza Gadget Zone",
+        address: "Level 3, Shop 312, Hatirpool, Dhaka",
+        notes: "Audio & power bank credit supplier",
+        createdBy: actorId,
+      })
+      .returning({ id: suppliers.id })
+  )[0]!.id;
+
+  const supPadma = (
+    await db
+      .insert(suppliers)
+      .values({
+        name: "Padma Tech Distribution",
+        phone: "01912345678",
+        companyName: "Multiplan Computer City",
+        address: "Elephant Road, Dhaka-1205",
+        notes: "PC peripherals & hubs",
+        createdBy: actorId,
+      })
+      .returning({ id: suppliers.id })
+  )[0]!.id;
+
+  // 5. Realistic Stock-In Receives, Stock Ledger & Supplier Payment Vouchers inside one transaction
+  await db.transaction(async (tx) => {
+    const productState = new Map<string, { stock: ReturnType<typeof dec>; avgCost: ReturnType<typeof dec> }>();
+
+    const recordReceive = async (opts: {
+      purchaseNo: string;
+      supplierId: string;
+      invoiceNo: string;
+      purchaseDate: string;
+      paidAmount: number;
+      dueAmount: number;
+      paymentStatus: "PAID" | "PARTIAL" | "DUE";
+      notes: string;
+      lines: Array<{
+        sku: string;
+        qty: number;
+        unitCost: number;
+        singlePrice: number;
+        bulkPrice: number;
+      }>;
+    }) => {
+      const total = opts.lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
+      const pRow = (
+        await tx
+          .insert(purchases)
+          .values({
+            purchaseNo: opts.purchaseNo,
+            supplierId: opts.supplierId,
+            supplierInvoiceNo: opts.invoiceNo,
+            purchaseDate: opts.purchaseDate,
+            totalAmount: toMoneyString(total),
+            paidAmount: toMoneyString(opts.paidAmount),
+            dueAmount: toMoneyString(opts.dueAmount),
+            paymentStatus: opts.paymentStatus,
+            status: "COMPLETED",
+            notes: opts.notes,
+            createdBy: actorId,
+          })
+          .returning({ id: purchases.id })
+      )[0]!;
+
+      for (const l of opts.lines) {
+        const productId = productIdBySku.get(l.sku)!;
+        const qtyDec = dec(l.qty);
+        const costDec = dec(l.unitCost);
+        const prev = productState.get(productId) ?? { stock: dec(0), avgCost: dec(0) };
+        const nextStock = prev.stock.plus(qtyDec);
+        const nextAvgCost = prev.stock
+          .mul(prev.avgCost)
+          .plus(qtyDec.mul(costDec))
+          .div(nextStock)
+          .toDecimalPlaces(2);
+
+        productState.set(productId, { stock: nextStock, avgCost: nextAvgCost });
+
+        await tx.insert(purchaseItems).values({
+          purchaseId: pRow.id,
+          productId,
+          qty: toQtyString(qtyDec),
+          unitCost: toMoneyString(costDec),
+          lineTotal: toMoneyString(qtyDec.mul(costDec)),
+          suggestedSinglePrice: toMoneyString(l.singlePrice),
+          suggestedBulkPrice: toMoneyString(l.bulkPrice),
+        });
+
+        await tx
+          .update(products)
+          .set({
+            currentStock: toQtyString(nextStock),
+            weightedAvgCost: toMoneyString(nextAvgCost),
+            latestPurchaseCost: toMoneyString(costDec),
+            suggestedSinglePrice: toMoneyString(l.singlePrice),
+            suggestedBulkPrice: toMoneyString(l.bulkPrice),
+            updatedAt: new Date(),
+          })
+          .where(eq(products.id, productId));
+
+        await tx.insert(stockMovements).values({
+          productId,
+          movementType: "PURCHASE_IN",
+          qtyDelta: toQtyString(qtyDec),
+          balanceAfter: toQtyString(nextStock),
+          unitCost: toMoneyString(costDec),
+          referenceType: "PURCHASE",
+          referenceId: pRow.id,
+          notes: `Demo stock-in via ${opts.purchaseNo}`,
+          createdBy: actorId,
+        });
+      }
+
+      return pRow.id;
+    };
+
+    // PUR-DEMO-1001: Fully Paid at receive (Rahim Electronics)
+    const pur1 = await recordReceive({
+      purchaseNo: "PUR-DEMO-1001",
+      supplierId: supRahim,
+      invoiceNo: "CH-RE-801",
+      purchaseDate: "2026-11-20",
+      paidAmount: 15500,
+      dueAmount: 0,
+      paymentStatus: "PAID",
+      notes: "Initial charger & cable lot — full cash settled",
+      lines: [
+        { sku: "HK-100101", qty: 10, unitCost: 850, singlePrice: 1350, bulkPrice: 1120 },
+        { sku: "HK-100102", qty: 25, unitCost: 280, singlePrice: 480, bulkPrice: 370 },
+      ],
+    });
+
+    const vch1 = (
+      await tx
+        .insert(supplierPayments)
+        .values({
+          voucherNo: "VCH-DEMO-2001",
+          supplierId: supRahim,
+          purchaseId: pur1,
+          amount: "15500.00",
+          paymentMethod: "CASH",
+          referenceNo: "CASH-2011",
+          notes: "Full payment at stock-in (PUR-DEMO-1001)",
+          status: "COMPLETED",
+          paidBy: actorId,
+        })
+        .returning({ id: supplierPayments.id })
+    )[0]!.id;
+    await tx.insert(supplierPaymentAllocations).values({
+      supplierPaymentId: vch1,
+      purchaseId: pur1,
+      allocatedAmount: "15500.00",
+    });
+
+    // PUR-DEMO-1002 & PUR-DEMO-1003: Settled via ONE Multi-Receive Voucher (1 Full + 1 Partial)
+    const pur2 = await recordReceive({
+      purchaseNo: "PUR-DEMO-1002",
+      supplierId: supBismillah,
+      invoiceNo: "BGW-304",
+      purchaseDate: "2026-11-24",
+      paidAmount: 14500,
+      dueAmount: 0,
+      paymentStatus: "PAID",
+      notes: "Anker power bank shipment",
+      lines: [{ sku: "HK-100103", qty: 10, unitCost: 1450, singlePrice: 2200, bulkPrice: 1850 }],
+    });
+
+    const pur3 = await recordReceive({
+      purchaseNo: "PUR-DEMO-1003",
+      supplierId: supBismillah,
+      invoiceNo: "BGW-319",
+      purchaseDate: "2026-11-27",
+      paidAmount: 6600,
+      dueAmount: 15000,
+      paymentStatus: "PARTIAL",
+      notes: "Audio earbuds & neckband bulk lot (partially settled)",
+      lines: [
+        { sku: "HK-100104", qty: 8, unitCost: 1850, singlePrice: 2650, bulkPrice: 2250 },
+        { sku: "HK-100105", qty: 10, unitCost: 680, singlePrice: 1050, bulkPrice: 890 },
+      ],
+    });
+
+    const vch2 = (
+      await tx
+        .insert(supplierPayments)
+        .values({
+          voucherNo: "VCH-DEMO-2002",
+          supplierId: supBismillah,
+          purchaseId: null,
+          amount: "21100.00",
+          paymentMethod: "BKASH",
+          referenceNo: "BKX994210",
+          notes: "Multi-receive bKash payment (Full PUR-DEMO-1002 + Partial PUR-DEMO-1003)",
+          status: "COMPLETED",
+          paidBy: actorId,
+        })
+        .returning({ id: supplierPayments.id })
+    )[0]!.id;
+    await tx.insert(supplierPaymentAllocations).values([
+      { supplierPaymentId: vch2, purchaseId: pur2, allocatedAmount: "14500.00" },
+      { supplierPaymentId: vch2, purchaseId: pur3, allocatedAmount: "6600.00" },
+    ]);
+
+    // PUR-DEMO-1004: Unpaid DUE receive from Bismillah (also updates Samsung 25W latest cost/prices!)
+    await recordReceive({
+      purchaseNo: "PUR-DEMO-1004",
+      supplierId: supBismillah,
+      invoiceNo: "BGW-340",
+      purchaseDate: "2026-11-30",
+      paidAmount: 0,
+      dueAmount: 12800,
+      paymentStatus: "DUE",
+      notes: "New Samsung 25W lot with updated rate + Mini speakers (Full Due)",
+      lines: [
+        { sku: "HK-100101", qty: 5, unitCost: 880, singlePrice: 1400, bulkPrice: 1150 },
+        { sku: "HK-100106", qty: 4, unitCost: 2100, singlePrice: 3100, bulkPrice: 2650 },
+      ],
+    });
+
+    // Update Bismillah supplier currentPayable = 15000 + 12800 = 27800.00
+    await tx
+      .update(suppliers)
+      .set({ currentPayable: "27800.00", updatedAt: new Date() })
+      .where(eq(suppliers.id, supBismillah));
+
+    // PUR-DEMO-1005: Partial receive from Padma Tech Distribution (includes low-stock USB Hub)
+    const pur5 = await recordReceive({
+      purchaseNo: "PUR-DEMO-1005",
+      supplierId: supPadma,
+      invoiceNo: "PTD-112",
+      purchaseDate: "2026-12-01",
+      paidAmount: 2000,
+      dueAmount: 4880,
+      paymentStatus: "PARTIAL",
+      notes: "Mouse & USB hubs (partial Nagad payment at counter)",
+      lines: [
+        { sku: "HK-100107", qty: 20, unitCost: 240, singlePrice: 380, bulkPrice: 310 },
+        { sku: "HK-100108", qty: 4, unitCost: 520, singlePrice: 820, bulkPrice: 680 },
+      ],
+    });
+
+    const vch3 = (
+      await tx
+        .insert(supplierPayments)
+        .values({
+          voucherNo: "VCH-DEMO-2003",
+          supplierId: supPadma,
+          purchaseId: pur5,
+          amount: "2000.00",
+          paymentMethod: "NAGAD",
+          referenceNo: "NGD771024",
+          notes: "Partial initial payment at stock-in (PUR-DEMO-1005)",
+          status: "COMPLETED",
+          paidBy: actorId,
+        })
+        .returning({ id: supplierPayments.id })
+    )[0]!.id;
+    await tx.insert(supplierPaymentAllocations).values({
+      supplierPaymentId: vch3,
+      purchaseId: pur5,
+      allocatedAmount: "2000.00",
+    });
+
+    await tx
+      .update(suppliers)
+      .set({ currentPayable: "4880.00", updatedAt: new Date() })
+      .where(eq(suppliers.id, supPadma));
+  });
+
+  logger.info("Seeded realistic demo brands, categories, products, stock-ins, and supplier payments");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
+  seedDemoBusinessData()
+    .then(async () => {
+      await closeDatabasePool();
+      process.exit(0);
+    })
+    .catch(async (err) => {
+      logger.error({ err }, "Demo seed failed");
+      await closeDatabasePool();
+      process.exit(1);
+    });
+}

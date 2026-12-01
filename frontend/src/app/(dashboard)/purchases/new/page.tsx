@@ -11,7 +11,11 @@ import { FieldWrapper, Input, Textarea } from "@/components/ui/FormField";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
-import { ProductFormModal, QuickCategoryModal } from "@/features/products/ProductModals";
+import {
+  ProductFormModal,
+  QuickBrandModal,
+  QuickCategoryModal,
+} from "@/features/products/ProductModals";
 import {
   PurchaseAttachmentsCard,
   PurchaseItemsEditor,
@@ -22,6 +26,7 @@ import { SupplierFormModal, type SaveSupplierPayload } from "@/features/supplier
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/utils";
 import {
+  brandsService,
   categoriesService,
   productsService,
   purchasesService,
@@ -75,6 +80,7 @@ export default function NewPurchasePage() {
     open: boolean;
     defaultParentId: string | null;
   }>({ open: false, defaultParentId: null });
+  const [quickBrandOpen, setQuickBrandOpen] = useState(false);
 
   const suppliersQuery = useQuery({
     queryKey: ["suppliers", "stock-in-select"],
@@ -91,6 +97,12 @@ export default function NewPurchasePage() {
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
     queryFn: () => categoriesService.list({ limit: 100, activeOnly: true }),
+    enabled: canCreate && canQuickAddProduct,
+  });
+
+  const brandsQuery = useQuery({
+    queryKey: ["brands"],
+    queryFn: () => brandsService.list({ limit: 100, activeOnly: true }),
     enabled: canCreate && canQuickAddProduct,
   });
 
@@ -115,8 +127,8 @@ export default function NewPurchasePage() {
     () =>
       productsList.map((p) => ({
         value: p.id,
-        label: p.name,
-        sublabel: `${p.sku}${p.categoryName ? ` · ${p.categoryName}` : ""}${p.subcategoryName ? ` > ${p.subcategoryName}` : ""}`,
+        label: p.nameBn ? `${p.name} (${p.nameBn})` : p.name,
+        sublabel: `${p.sku}${p.barcode ? ` · ${p.barcode}` : ""}${p.brandName ? ` · ${p.brandName}` : ""}${p.categoryName ? ` · ${p.categoryName}` : ""}${p.subcategoryName ? ` > ${p.subcategoryName}` : ""}`,
         badge: `${Number(p.currentStock)} ${p.unitLabel}`,
       })),
     [productsList],
@@ -156,6 +168,18 @@ export default function NewPurchasePage() {
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "Failed to save category");
+    },
+  });
+
+  const quickBrandMutation = useMutation({
+    mutationFn: (name: string) => brandsService.create({ name }),
+    onSuccess: () => {
+      toast.success("Brand saved cleanly");
+      setQuickBrandOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["brands"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "Failed to save brand");
     },
   });
 
@@ -470,11 +494,13 @@ export default function NewPurchasePage() {
           open={Boolean(quickProductTargetRowKey)}
           editingProduct={null}
           categories={categoriesQuery.data?.data ?? []}
+          brands={brandsQuery.data?.data ?? []}
           loading={quickProductMutation.isPending}
           onClose={() => setQuickProductTargetRowKey(null)}
           onQuickAddCategory={(parentId) =>
             setQuickCatState({ open: true, defaultParentId: parentId ?? null })
           }
+          onQuickAddBrand={() => setQuickBrandOpen(true)}
           onSubmit={(payload) => quickProductMutation.mutate(payload)}
         />
       )}
@@ -488,6 +514,16 @@ export default function NewPurchasePage() {
           loading={quickCategoryMutation.isPending}
           onClose={() => setQuickCatState({ open: false, defaultParentId: null })}
           onSubmit={(payload) => quickCategoryMutation.mutate(payload)}
+        />
+      )}
+
+      {quickBrandOpen && (
+        <QuickBrandModal
+          key="quick-brand-modal"
+          open={quickBrandOpen}
+          loading={quickBrandMutation.isPending}
+          onClose={() => setQuickBrandOpen(false)}
+          onSubmit={(name) => quickBrandMutation.mutate(name)}
         />
       )}
     </form>

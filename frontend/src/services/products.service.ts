@@ -1,5 +1,48 @@
-import type { CategoryRecord, ProductRecord, StockMovementRecord } from "@/types/api";
+import type {
+  BrandRecord,
+  CategoryRecord,
+  ProductRecord,
+  StockMovementRecord,
+} from "@/types/api";
 import { apiRequest } from "./apiClient";
+
+export const brandsService = {
+  async list(params: { page?: number; limit?: number; search?: string; activeOnly?: boolean } = {}) {
+    const sp = new URLSearchParams();
+    if (params.page) sp.set("page", String(params.page));
+    if (params.limit) sp.set("limit", String(params.limit));
+    if (params.search) sp.set("search", params.search);
+    if (params.activeOnly) sp.set("activeOnly", "true");
+    const qs = sp.toString();
+    return apiRequest<BrandRecord[]>(`/api/v1/brands${qs ? `?${qs}` : ""}`);
+  },
+
+  async create(payload: { name: string; description?: string | null }) {
+    const res = await apiRequest<BrandRecord>("/api/v1/brands", {
+      method: "POST",
+      body: payload,
+    });
+    return res.data;
+  },
+
+  async update(
+    brandId: string,
+    payload: { name?: string; description?: string | null; isActive?: boolean },
+  ) {
+    const res = await apiRequest<BrandRecord>(`/api/v1/brands/${brandId}`, {
+      method: "PATCH",
+      body: payload,
+    });
+    return res.data;
+  },
+
+  async delete(brandId: string) {
+    const res = await apiRequest<{ deleted: boolean; id: string }>(`/api/v1/brands/${brandId}`, {
+      method: "DELETE",
+    });
+    return res.data;
+  },
+};
 
 export const categoriesService = {
   async list(
@@ -64,10 +107,10 @@ export const categoriesService = {
 
 export interface SaveProductPayload {
   name: string;
-  sku?: string | null;
-  barcode?: string | null;
+  nameBn?: string | null;
   categoryId?: string | null;
   subcategoryId?: string | null;
+  brandId?: string | null;
   description?: string | null;
   unitLabel?: string;
   suggestedSinglePrice: number;
@@ -85,6 +128,7 @@ export const productsService = {
     search?: string;
     categoryId?: string;
     subcategoryId?: string;
+    brandId?: string;
     lowStockOnly?: boolean;
     activeOnly?: boolean;
   }) {
@@ -94,6 +138,7 @@ export const productsService = {
     if (params.search) sp.set("search", params.search);
     if (params.categoryId) sp.set("categoryId", params.categoryId);
     if (params.subcategoryId) sp.set("subcategoryId", params.subcategoryId);
+    if (params.brandId) sp.set("brandId", params.brandId);
     if (params.lowStockOnly) sp.set("lowStockOnly", "true");
     if (params.activeOnly) sp.set("activeOnly", "true");
     const qs = sp.toString();
