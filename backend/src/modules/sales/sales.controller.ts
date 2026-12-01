@@ -1,8 +1,19 @@
 import type { Request, Response } from "express";
 import { PERMISSIONS } from "../../common/constants/permissions.js";
 import { sendSuccess } from "../../common/http/apiResponse.js";
-import type { CreateSaleInput, ListSalesQuery, VoidSaleInput } from "./sales.schema.js";
-import { createDualModeSale, getSaleById, listSales, voidSale } from "./sales.service.js";
+import type {
+  CreateSaleInput,
+  ListSalesQuery,
+  ReturnSaleInput,
+  VoidSaleInput,
+} from "./sales.schema.js";
+import {
+  createDualModeSale,
+  getSaleById,
+  listSales,
+  returnSaleItems,
+  voidSale,
+} from "./sales.service.js";
 
 function canSeeProfit(req: Request): boolean {
   const perms = req.auth?.permissions;
@@ -33,5 +44,12 @@ export async function voidSaleHandler(req: Request, res: Response): Promise<void
   const { saleId } = req.params as unknown as { saleId: string };
   const input = req.body as VoidSaleInput;
   const updated = await voidSale(saleId, input, req);
+  sendSuccess(res, updated);
+}
+
+export async function returnSaleHandler(req: Request, res: Response): Promise<void> {
+  const { saleId } = req.params as unknown as { saleId: string };
+  const input = req.body as ReturnSaleInput;
+  const updated = await returnSaleItems(saleId, input, req);
   sendSuccess(res, updated);
 }

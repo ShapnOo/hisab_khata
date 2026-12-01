@@ -59,6 +59,20 @@ export const salesService = {
     });
     return res.data;
   },
+
+  async returnSale(
+    saleId: string,
+    payload: {
+      reason: string;
+      items: Array<{ saleItemId: string; returnQty: number }>;
+    }
+  ) {
+    const res = await apiRequest<SaleDetail>(`/api/v1/sales/${saleId}/return`, {
+      method: "POST",
+      body: payload,
+    });
+    return res.data;
+  },
 };
 
 export const reportsService = {

@@ -24,7 +24,12 @@ import {
 } from "../../db/schema/index.js";
 import { findIdempotencyReplay } from "../../middleware/idempotency.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
-import type { CreateSaleInput, ListSalesQuery, VoidSaleInput } from "./sales.schema.js";
+import type {
+  CreateSaleInput,
+  ListSalesQuery,
+  ReturnSaleInput,
+  VoidSaleInput,
+} from "./sales.schema.js";
 
 function generateDocNo(prefix: string): string {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -625,6 +630,278 @@ export async function voidSale(saleId: string, input: VoidSaleInput, req: Reques
     entityId: saleId,
     severity: "WARN",
     metadata: { reason: input.reason },
+    req,
+  });
+
+  return getSaleById(saleId, canViewProfit);
+}
+
+export async function returnSaleItems(saleId: string, input: ReturnSaleInput, req: Request) {
+  const canViewProfit =
+    req.auth?.permissions.has(PERMISSIONS.REPORTS_VIEW_PROFIT) ||
+    req.auth?.permissions.has(PERMISSIONS.INVENTORY_VIEW_COST) ||
+    false;
+
+  let auditSummary: Record<string, unknown> = {};
+
+  await db.transaction(async (tx) => {
+    const sRes = await tx.execute(
+      sql`SELECT id, invoice_no, customer_id, subtotal_amount, discount_amount, total_amount, paid_amount, due_amount, status, notes FROM sales WHERE id = ${saleId} FOR UPDATE`,
+    );
+    const sale = sRes.rows[0] as
+      | {
+          id: string;
+          invoice_no: string;
+          customer_id: string;
+          subtotal_amount: string;
+          discount_amount: string;
+          total_amount: string;
+          paid_amount: string;
+          due_amount: string;
+          status: string;
+          notes: string | null;
+        }
+      | undefined;
+
+    if (!sale) {
+      throw new NotFoundError("Sales invoice not found", "SALE_NOT_FOUND");
+    }
+    if (sale.status === "VOIDED") {
+      throw new ConflictError("Cannot return items on a voided invoice", "ALREADY_VOIDED");
+    }
+
+    const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, saleId));
+    const itemsById = new Map(items.map((item) => [item.id, item]));
+
+    // Validate requested return lines
+    const returnMap = new Map<string, ReturnType<typeof dec>>();
+    for (const reqItem of input.items) {
+      const existingItem = itemsById.get(reqItem.saleItemId);
+      if (!existingItem) {
+        throw new BadRequestError("Sale item does not belong to this invoice", "INVALID_SALE_ITEM");
+      }
+      const nextReturnQty = (returnMap.get(reqItem.saleItemId) ?? dec(0)).plus(
+        dec(reqItem.returnQty),
+      );
+      if (nextReturnQty.greaterThan(dec(existingItem.qty))) {
+        throw new BadRequestError(
+          `Return quantity (${toQtyString(nextReturnQty)}) exceeds sold quantity (${existingItem.qty})`,
+          "RETURN_QTY_EXCEEDS_SOLD",
+        );
+      }
+      returnMap.set(reqItem.saleItemId, nextReturnQty);
+    }
+
+    // Lock involved products in deterministic order
+    const uniqueProductIds = Array.from(
+      new Set(
+        Array.from(returnMap.keys()).map((id) => itemsById.get(id)!.productId),
+      ),
+    ).sort();
+
+    const lockedProductsRes = await tx.execute(
+      sql`SELECT id, current_stock FROM products WHERE id IN (${sql.join(uniqueProductIds.map((id) => sql`${id}`), sql`, `)}) FOR UPDATE`,
+    );
+    const productStockMap = new Map<string, ReturnType<typeof dec>>();
+    for (const row of lockedProductsRes.rows as Array<{ id: string; current_stock: string }>) {
+      productStockMap.set(row.id, dec(row.current_stock));
+    }
+
+    let remainingSubtotal = dec(0);
+    const returnedLog: Array<{ productId: string; qty: string; amount: string }> = [];
+
+    for (const item of items) {
+      const retQty = returnMap.get(item.id) ?? dec(0);
+      const soldQty = dec(item.qty);
+      const unitPrice = dec(item.unitPrice);
+
+      if (retQty.greaterThan(0)) {
+        const prevStock = productStockMap.get(item.productId)!;
+        const nextStock = prevStock.plus(retQty);
+        productStockMap.set(item.productId, nextStock);
+
+        await tx
+          .update(products)
+          .set({ currentStock: toQtyString(nextStock), updatedAt: new Date() })
+          .where(eq(products.id, item.productId));
+
+        await tx.insert(stockMovements).values({
+          productId: item.productId,
+          movementType: "SALE_VOID_IN",
+          qtyDelta: toQtyString(retQty),
+          balanceAfter: toQtyString(nextStock),
+          unitCost: item.unitCostSnapshot,
+          referenceType: "SALE",
+          referenceId: saleId,
+          notes: `Return on ${sale.invoice_no}: ${input.reason}`,
+          createdBy: req.auth!.userId,
+        });
+
+        returnedLog.push({
+          productId: item.productId,
+          qty: toQtyString(retQty),
+          amount: toMoneyString(retQty.mul(unitPrice)),
+        });
+      }
+
+      const remQty = soldQty.minus(retQty);
+      if (remQty.greaterThan(0)) {
+        const remLineTotal = remQty.mul(unitPrice).toDecimalPlaces(2);
+        remainingSubtotal = remainingSubtotal.plus(remLineTotal);
+        if (retQty.greaterThan(0)) {
+          await tx
+            .update(saleItems)
+            .set({
+              qty: toQtyString(remQty),
+              lineTotal: toMoneyString(remLineTotal),
+            })
+            .where(eq(saleItems.id, item.id));
+        }
+      } else {
+        await tx.delete(saleItems).where(eq(saleItems.id, item.id));
+      }
+    }
+
+    const oldTotal = dec(sale.total_amount);
+    const oldPaid = dec(sale.paid_amount);
+    const oldDue = dec(sale.due_amount);
+
+    if (remainingSubtotal.lessThanOrEqualTo(0)) {
+      // Full return -> void invoice and reverse Baki/1:1 receipt
+      const linkedAllocs = await tx
+        .select({
+          paymentId: customerPayments.id,
+          receiptNo: customerPayments.receiptNo,
+          paymentAmount: customerPayments.amount,
+          allocatedAmount: customerPaymentAllocations.allocatedAmount,
+          allocCount: sql<number>`(SELECT count(*)::int FROM customer_payment_allocations cpa WHERE cpa.customer_payment_id = ${customerPayments.id})`,
+        })
+        .from(customerPaymentAllocations)
+        .innerJoin(
+          customerPayments,
+          eq(customerPaymentAllocations.customerPaymentId, customerPayments.id),
+        )
+        .where(
+          and(
+            eq(customerPaymentAllocations.saleId, saleId),
+            eq(customerPayments.status, "COMPLETED"),
+          ),
+        );
+
+      for (const alloc of linkedAllocs) {
+        if (alloc.allocCount === 1 && !dec(alloc.paymentAmount).greaterThan(dec(alloc.allocatedAmount))) {
+          await tx
+            .update(customerPayments)
+            .set({
+              status: "VOIDED",
+              voidedAt: new Date(),
+              voidedBy: req.auth!.userId,
+              voidReason: `Full return on ${sale.invoice_no}: ${input.reason}`,
+            })
+            .where(eq(customerPayments.id, alloc.paymentId));
+        }
+      }
+
+      if (oldDue.greaterThan(0)) {
+        const custRes = await tx.execute(
+          sql`SELECT current_due FROM customers WHERE id = ${sale.customer_id} FOR UPDATE`,
+        );
+        const cust = custRes.rows[0] as { current_due: string };
+        const nextDue = dec(cust.current_due).minus(oldDue);
+        await tx
+          .update(customers)
+          .set({
+            currentDue: toMoneyString(nextDue.lessThan(0) ? 0 : nextDue),
+            updatedAt: new Date(),
+          })
+          .where(eq(customers.id, sale.customer_id));
+      }
+
+      await tx
+        .update(sales)
+        .set({
+          status: "VOIDED",
+          voidedAt: new Date(),
+          voidedBy: req.auth!.userId,
+          voidReason: `Full Return: ${input.reason}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(sales.id, saleId));
+
+      auditSummary = {
+        fullReturn: true,
+        returnedItems: returnedLog,
+        dueReduced: toMoneyString(oldDue),
+        cashRefunded: toMoneyString(oldPaid),
+      };
+    } else {
+      // Partial return -> recalculate invoice totals & reduce customer Baki
+      const oldDiscount = dec(sale.discount_amount);
+      const nextDiscount = oldDiscount.greaterThan(remainingSubtotal)
+        ? remainingSubtotal
+        : oldDiscount;
+      const nextTotal = remainingSubtotal.minus(nextDiscount).toDecimalPlaces(2);
+      const totalReduction = oldTotal.minus(nextTotal);
+      const dueReduction = oldDue.greaterThan(totalReduction) ? totalReduction : oldDue;
+      const nextDue = oldDue.minus(dueReduction).toDecimalPlaces(2);
+      const nextPaid = nextTotal.minus(nextDue).toDecimalPlaces(2);
+      const cashRefund = oldPaid.minus(nextPaid).toDecimalPlaces(2);
+
+      const nextPaymentStatus = nextDue.equals(0)
+        ? "PAID"
+        : nextPaid.equals(0)
+          ? "DUE"
+          : "PARTIAL";
+
+      if (dueReduction.greaterThan(0)) {
+        const custRes = await tx.execute(
+          sql`SELECT current_due FROM customers WHERE id = ${sale.customer_id} FOR UPDATE`,
+        );
+        const cust = custRes.rows[0] as { current_due: string };
+        const nextCustDue = dec(cust.current_due).minus(dueReduction);
+        await tx
+          .update(customers)
+          .set({
+            currentDue: toMoneyString(nextCustDue.lessThan(0) ? 0 : nextCustDue),
+            updatedAt: new Date(),
+          })
+          .where(eq(customers.id, sale.customer_id));
+      }
+
+      const returnNote = `[Return: ${input.reason}${cashRefund.greaterThan(0) ? ` · Refund ${toMoneyString(cashRefund)}` : ""}]`;
+      const mergedNotes = sale.notes ? `${sale.notes}\n${returnNote}` : returnNote;
+
+      await tx
+        .update(sales)
+        .set({
+          subtotalAmount: toMoneyString(remainingSubtotal),
+          discountAmount: toMoneyString(nextDiscount),
+          totalAmount: toMoneyString(nextTotal),
+          paidAmount: toMoneyString(nextPaid),
+          dueAmount: toMoneyString(nextDue),
+          paymentStatus: nextPaymentStatus,
+          notes: mergedNotes.slice(0, 1000),
+          updatedAt: new Date(),
+        })
+        .where(eq(sales.id, saleId));
+
+      auditSummary = {
+        fullReturn: false,
+        returnedItems: returnedLog,
+        dueReduced: toMoneyString(dueReduction),
+        cashRefunded: toMoneyString(cashRefund),
+        newTotal: toMoneyString(nextTotal),
+      };
+    }
+  });
+
+  await recordAuditLog({
+    actorId: req.auth!.userId,
+    action: "SALE_RETURNED",
+    entityType: "sale",
+    entityId: saleId,
+    severity: "WARN",
+    metadata: { reason: input.reason, ...auditSummary },
     req,
   });
 

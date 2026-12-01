@@ -2,12 +2,13 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Printer, ReceiptText } from "lucide-react";
+import { Ban, Printer, ReceiptText, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/FormField";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { NativeModal } from "@/components/shared/NativeModal";
+import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
@@ -23,8 +24,10 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
   const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const canVoid = hasPermission("sales:void");
+  const canReturn = hasPermission("sales:create");
 
   const [showVoidForm, setShowVoidForm] = useState(false);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [voidError, setVoidError] = useState<string | null>(null);
 
@@ -367,7 +370,17 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
 
           {/* Footer Actions */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canReturn && sale.status === "COMPLETED" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReturnModalOpen(true)}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Return Items
+                </Button>
+              )}
               {canVoid && sale.status === "COMPLETED" && !showVoidForm && (
                 <Button
                   variant="destructive"
@@ -391,6 +404,12 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
           </div>
         </div>
       )}
+      <SaleReturnModal
+        open={returnModalOpen}
+        initialSaleId={saleId}
+        onClose={() => setReturnModalOpen(false)}
+        onReturned={onVoided}
+      />
     </NativeModal>
   );
 }

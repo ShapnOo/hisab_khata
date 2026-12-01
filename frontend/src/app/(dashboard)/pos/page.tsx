@@ -4,8 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
-  PauseCircle,
-  PlayCircle,
+  RotateCcw,
   ShoppingCart,
   Trash2,
   UserCheck,
@@ -22,6 +21,7 @@ import {
   type PosCartRow,
 } from "@/features/sales/PosParts";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
+import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
@@ -33,15 +33,6 @@ import {
   type SaveCustomerPayload,
 } from "@/services";
 import type { PaymentMethod, ProductRecord, SaleMode } from "@/types/api";
-
-interface HeldCart {
-  id: string;
-  label: string;
-  mode: SaleMode;
-  customerId: string;
-  items: PosCartRow[];
-  heldAt: string;
-}
 
 export default function PosPage() {
   const { hasPermission } = useAuth();
@@ -56,7 +47,7 @@ export default function PosPage() {
   const [productSearch, setProductSearch] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [cart, setCart] = useState<PosCartRow[]>([]);
-  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
 
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [discountAmount, setDiscountAmount] = useState("0");
@@ -202,37 +193,6 @@ export default function PosPage() {
     }
   };
 
-  const handleHoldCart = () => {
-    if (cart.length === 0) return;
-    const label = selectedCustomer?.name || `Cart #${heldCarts.length + 1}`;
-    setHeldCarts((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        label,
-        mode: defaultMode,
-        customerId: activeCustomerId,
-        items: cart,
-        heldAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      },
-    ]);
-    setCart([]);
-    setDiscountAmount("0");
-    setPaidTouched(false);
-    toast.success(`Held cart for ${label}`);
-  };
-
-  const handleRecallLatest = () => {
-    const latest = heldCarts[heldCarts.length - 1];
-    if (!latest) return;
-    setHeldCarts((prev) => prev.slice(0, -1));
-    setCart(latest.items);
-    setDefaultMode(latest.mode);
-    if (latest.customerId) setSelectedCustomerId(latest.customerId);
-    setPaidTouched(false);
-    toast.success(`Recalled held cart (${latest.label})`);
-  };
-
   const handleClearCart = () => {
     setCart([]);
     setDiscountAmount("0");
@@ -241,18 +201,12 @@ export default function PosPage() {
     setSubmitError(null);
   };
 
-  // Global keyboard shortcuts (F2 Search, F3 Hold, F4 Recall, F9 Pay, Alt+M Mode)
+  // Global keyboard shortcuts (F2 Search, F9 Pay, Alt+M Mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F2") {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === "F3") {
-        e.preventDefault();
-        if (cart.length > 0) handleHoldCart();
-      } else if (e.key === "F4") {
-        e.preventDefault();
-        if (heldCarts.length > 0) handleRecallLatest();
       } else if (e.key === "F9") {
         e.preventDefault();
         if (cart.length > 0 && !payModalOpen) {
@@ -396,24 +350,10 @@ export default function PosPage() {
                   type="button"
                   variant="outline"
                   size="xs"
-                  disabled={cart.length === 0}
-                  onClick={handleHoldCart}
-                  title="Hold cart (F3)"
+                  onClick={() => setReturnModalOpen(true)}
                 >
-                  <PauseCircle className="size-3.5" />
-                  Hold
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={heldCarts.length === 0}
-                  onClick={handleRecallLatest}
-                  title="Recall held cart (F4)"
-                >
-                  <PlayCircle className="size-3.5" />
-                  Recall{heldCarts.length > 0 ? ` (${heldCarts.length})` : ""}
+                  <RotateCcw className="size-3.5" />
+                  Return by Invoice
                 </Button>
               </div>
             </div>
@@ -521,12 +461,10 @@ export default function PosPage() {
               </div>
 
               {/* Compact Keyboard Shortcuts Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 rounded-xl bg-muted/35 px-3 py-2 text-[10px] text-muted-foreground">
-                <div><strong className="font-mono text-foreground">F2</strong> Scan / search focus</div>
-                <div><strong className="font-mono text-foreground">F3</strong> Hold current cart</div>
-                <div><strong className="font-mono text-foreground">F4</strong> Recall held cart</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 rounded-xl bg-muted/35 px-3 py-2 text-[10px] text-muted-foreground">
+                <div><strong className="font-mono text-foreground">F2</strong> Scan focus</div>
                 <div><strong className="font-mono text-foreground">F9</strong> Pay &amp; print</div>
-                <div><strong className="font-mono text-foreground">Alt+M</strong> Single / Wholesale</div>
+                <div><strong className="font-mono text-foreground">Alt+M</strong> Single / Bulk</div>
                 <div><strong className="font-mono text-foreground">Enter</strong> Quick add scan</div>
               </div>
             </div>
@@ -606,6 +544,11 @@ export default function PosPage() {
       <SaleInvoiceModal
         saleId={createdSaleId}
         onClose={() => setCreatedSaleId(null)}
+      />
+
+      <SaleReturnModal
+        open={returnModalOpen}
+        onClose={() => setReturnModalOpen(false)}
       />
     </div>
   );

@@ -11,11 +11,13 @@ import {
   createSaleHandler,
   getSaleHandler,
   listSalesHandler,
+  returnSaleHandler,
   voidSaleHandler,
 } from "./sales.controller.js";
 import {
   createSaleSchema,
   listSalesQuerySchema,
+  returnSaleSchema,
   saleIdParamsSchema,
   voidSaleSchema,
 } from "./sales.schema.js";
@@ -106,4 +108,12 @@ salesRouter.post(
   authorize(PERMISSIONS.SALES_VOID),
   validateRequest({ params: saleIdParamsSchema, body: voidSaleSchema }),
   asyncHandler(voidSaleHandler),
+);
+
+salesRouter.post(
+  "/:saleId/return",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.SALES_CREATE),
+  validateRequest({ params: saleIdParamsSchema, body: returnSaleSchema }),
+  asyncHandler(returnSaleHandler),
 );

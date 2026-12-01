@@ -74,6 +74,28 @@ export const voidSaleSchema = z
   })
   .strict();
 
+export const returnSaleSchema = z
+  .object({
+    reason: z.string().trim().min(3, "Return reason must be at least 3 characters").max(500),
+    items: z
+      .array(
+        z
+          .object({
+            saleItemId: z.string().uuid("Invalid sale item ID"),
+            returnQty: z.coerce
+              .number()
+              .finite()
+              .positive("Return quantity must be positive")
+              .max(999_999),
+          })
+          .strict(),
+      )
+      .min(1, "Select at least one item to return")
+      .max(100),
+  })
+  .strict();
+
 export type ListSalesQuery = z.infer<typeof listSalesQuerySchema>;
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;
 export type VoidSaleInput = z.infer<typeof voidSaleSchema>;
+export type ReturnSaleInput = z.infer<typeof returnSaleSchema>;
