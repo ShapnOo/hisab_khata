@@ -179,7 +179,7 @@ export function CollectBakiModal({
       onClose={onClose}
       title="Collect Customer Baki Payment"
       subtitle="Accept full or partial Baki payment against opening due and/or unpaid sales invoices"
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-5xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid sm:grid-cols-2 gap-3.5">

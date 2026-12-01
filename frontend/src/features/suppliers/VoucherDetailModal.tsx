@@ -64,7 +64,7 @@ export function VoucherDetailModal({
       key: "purchaseNo",
       header: "Receive No",
       render: (a) => (
-        <div>
+        <div className="whitespace-nowrap">
           <span className="font-mono font-bold text-primary">{a.purchaseNo}</span>
           {a.supplierInvoiceNo && (
             <p className="text-[10px] text-muted-foreground">Inv: {a.supplierInvoiceNo}</p>
@@ -75,20 +75,20 @@ export function VoucherDetailModal({
     {
       key: "date",
       header: "Receive Date",
-      render: (a) => <span className="text-muted-foreground">{a.purchaseDate}</span>,
+      render: (a) => <span className="text-muted-foreground whitespace-nowrap">{a.purchaseDate}</span>,
     },
     {
       key: "total",
       header: "Receive Total",
       align: "right",
-      render: (a) => <span className="tabular-nums">{formatCurrency(a.purchaseTotal)}</span>,
+      render: (a) => <span className="tabular-nums whitespace-nowrap">{formatCurrency(a.purchaseTotal)}</span>,
     },
     {
       key: "allocated",
       header: "Paid in Voucher",
       align: "right",
       render: (a) => (
-        <span className="tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+        <span className="tabular-nums whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
           {formatCurrency(a.allocatedAmount)}
         </span>
       ),
@@ -98,7 +98,7 @@ export function VoucherDetailModal({
       header: "Current Receive Due",
       align: "right",
       render: (a) => (
-        <span className="tabular-nums text-muted-foreground">
+        <span className="tabular-nums whitespace-nowrap text-muted-foreground">
           {formatCurrency(a.purchaseDueAfter)}
         </span>
       ),
@@ -116,7 +116,7 @@ export function VoucherDetailModal({
             ? `${detail.supplierName} · ${formatDateTime(detail.paidAt)}`
             : "Loading payment details"
         }
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-5xl"
       >
         {detailQuery.isLoading ? (
           <p className="text-xs text-muted-foreground py-8 text-center">Loading voucher...</p>

@@ -16,6 +16,7 @@ import {
   createSupplierSchema,
   listSuppliersQuerySchema,
   supplierIdParamsSchema,
+  supplierLedgerQuerySchema,
   updateSupplierSchema,
 } from "./suppliers.schema.js";
 
@@ -97,6 +98,6 @@ suppliersRouter.get(
   "/:supplierId/ledger",
   authenticateMiddleware,
   authorize(PERMISSIONS.SUPPLIERS_READ),
-  validateRequest({ params: supplierIdParamsSchema }),
+  validateRequest({ params: supplierIdParamsSchema, query: supplierLedgerQuerySchema }),
   asyncHandler(getSupplierLedgerHandler),
 );

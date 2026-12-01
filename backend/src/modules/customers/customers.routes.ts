@@ -15,6 +15,7 @@ import {
 import {
   createCustomerSchema,
   customerIdParamsSchema,
+  customerLedgerQuerySchema,
   listCustomersQuerySchema,
   updateCustomerSchema,
 } from "./customers.schema.js";
@@ -97,6 +98,6 @@ customersRouter.get(
   "/:customerId/ledger",
   authenticateMiddleware,
   authorize(PERMISSIONS.CUSTOMERS_READ),
-  validateRequest({ params: customerIdParamsSchema }),
+  validateRequest({ params: customerIdParamsSchema, query: customerLedgerQuerySchema }),
   asyncHandler(getCustomerLedgerHandler),
 );

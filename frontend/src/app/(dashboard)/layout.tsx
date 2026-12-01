@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppTopbar } from "@/components/layout/AppTopbar";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { useAuth } from "@/hooks/useAuth";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -13,8 +14,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
         <div className="flex flex-col items-center gap-3">
-          <div className="size-10 rounded-xl bg-primary/15 border border-primary/30 animate-pulse flex items-center justify-center font-black text-primary">
-            HK
+          <div className="animate-pulse">
+            <BrandLogo variant="mark" size="lg" />
           </div>
           <p className="text-xs font-semibold text-muted-foreground">
             Verifying encrypted session...

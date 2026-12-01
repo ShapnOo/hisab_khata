@@ -33,6 +33,10 @@ export const listProductsQuerySchema = paginationQuerySchema
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+    isActive: z
+      .enum(["true", "false"])
+      .transform((v) => v === "true")
+      .optional(),
   })
   .strict();
 

@@ -229,7 +229,7 @@ export function MultiReceivePayModal({
       onClose={onClose}
       title="Pay Supplier (Single or Multi-Receive Voucher)"
       subtitle="Select one or multiple unpaid stock-in receives to generate one combined payment voucher"
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-5xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid sm:grid-cols-2 gap-3.5">

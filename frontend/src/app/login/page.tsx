@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Lock, Mail, Moon, ShieldCheck, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { AuroraCanvas } from "@/components/auth/AuroraCanvas";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input } from "@/components/ui/FormField";
 import { useAuth, useTheme } from "@/hooks/useAuth";
@@ -62,18 +63,8 @@ export default function LoginPage() {
       </Button>
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xl shadow-2xl p-6 sm:p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="size-10 rounded-xl bg-gradient-to-br from-primary to-primary-glow text-primary-foreground font-black text-base flex items-center justify-center shadow-[0_6px_18px_oklch(0.48_0.19_255/0.35)]">
-            HK
-          </div>
-          <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-foreground leading-tight">
-              Hisab Khata
-            </h1>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
-              Single • Bulk • Baki Platform
-            </p>
-          </div>
+        <div className="mb-6">
+          <BrandLogo variant="full" size="lg" showTagline />
         </div>
 
         <div className="mb-6">

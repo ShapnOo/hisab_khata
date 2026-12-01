@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../../common/http/apiResponse.js";
 import type {
   CreateCustomerInput,
+  CustomerLedgerQuery,
   ListCustomersQuery,
   UpdateCustomerInput,
 } from "./customers.schema.js";
@@ -33,6 +34,7 @@ export async function updateCustomerHandler(req: Request, res: Response): Promis
 
 export async function getCustomerLedgerHandler(req: Request, res: Response): Promise<void> {
   const { customerId } = req.params as unknown as { customerId: string };
-  const ledger = await getCustomerLedger(customerId);
+  const query = req.query as unknown as CustomerLedgerQuery;
+  const ledger = await getCustomerLedger(customerId, query);
   sendSuccess(res, ledger);
 }

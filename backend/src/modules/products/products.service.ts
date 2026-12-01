@@ -137,6 +137,9 @@ export async function listProducts(query: ListProductsQuery, canViewCost: boolea
   if (query.activeOnly) {
     conditions.push(eq(products.isActive, true));
   }
+  if (query.isActive !== undefined) {
+    conditions.push(eq(products.isActive, query.isActive));
+  }
 
   const whereClause = and(...conditions);
   const offset = (query.page - 1) * query.limit;

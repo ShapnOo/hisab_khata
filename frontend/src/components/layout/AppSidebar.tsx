@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { SIDEBAR_NAV } from "./navigation";
 
 const SCROLL_STORAGE_KEY = "hk_sidebar_scroll";
@@ -86,36 +87,16 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
   const sidebarContent = (
     <aside className="flex w-72 h-full flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border select-none">
       {/* Brand Header matching CriptonHRIS */}
-      <div className="px-5 py-4 flex items-center gap-2.5 border-b border-sidebar-border/80 group relative">
-        <Link href="/" onClick={onCloseMobile} className="flex items-center gap-2.5 flex-1 min-w-0">
-          <div className="relative size-8.5 rounded-xl text-sm tracking-tight [perspective:1000px] shrink-0">
-            <div className="relative w-full h-full transition-transform duration-500 [transform-style:preserve-3d] group-hover:[transform:rotateY(180deg)]">
-              <div className="absolute inset-0 bg-gradient-to-br from-primary to-primary-glow font-extrabold text-primary-foreground shadow-[0_4px_12px_oklch(0.48_0.19_255/0.25)] flex items-center justify-center rounded-xl [backface-visibility:hidden]">
-                HK
-              </div>
-              <div className="absolute inset-0 bg-sidebar-primary text-primary-foreground flex items-center justify-center rounded-xl [transform:rotateY(180deg)] [backface-visibility:hidden] shadow-md border-2 border-primary/20 text-[10px] font-black">
-                POS
-              </div>
-            </div>
-          </div>
-
-          <div className="leading-tight truncate">
-            <div className="font-extrabold tracking-tight text-[13px] text-sidebar-foreground group-hover:text-primary transition-colors duration-300 truncate">
-              Hisab Khata
-            </div>
-            <div className="text-[9px] uppercase tracking-[0.2em] font-bold text-sidebar-primary flex items-center gap-1">
-              <span>SINGLE</span>
-              <span className="opacity-40">•</span>
-              <span className="text-amber-500 font-black">BULK</span>
-            </div>
-          </div>
+      <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-sidebar-border/80 relative">
+        <Link href="/" onClick={onCloseMobile} className="flex items-center flex-1 min-w-0">
+          <BrandLogo variant="full" size="md" showTagline />
         </Link>
 
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
-          className="lg:hidden size-7 rounded-lg grid place-items-center text-muted-foreground hover:bg-muted"
+          className="lg:hidden size-7 rounded-lg grid place-items-center text-muted-foreground hover:bg-muted shrink-0"
         >
           <X className="size-4" />
         </button>

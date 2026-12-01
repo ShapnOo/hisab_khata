@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
 import { NotFoundError } from "../../common/errors/AppError.js";
@@ -9,6 +9,7 @@ import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreateSupplierInput,
   ListSuppliersQuery,
+  SupplierLedgerQuery,
   UpdateSupplierInput,
 } from "./suppliers.schema.js";
 
@@ -27,6 +28,9 @@ export async function listSuppliers(query: ListSuppliersQuery) {
   }
   if (query.activeOnly) {
     conditions.push(eq(suppliers.isActive, true));
+  }
+  if (query.isActive !== undefined) {
+    conditions.push(eq(suppliers.isActive, query.isActive));
   }
   if (query.withPayableOnly) {
     conditions.push(gt(suppliers.currentPayable, "0.00"));
@@ -128,7 +132,10 @@ export async function updateSupplier(
   return updated;
 }
 
-export async function getSupplierLedger(supplierId: string) {
+export async function getSupplierLedger(
+  supplierId: string,
+  query: SupplierLedgerQuery = {},
+) {
   const supplierRows = await db
     .select()
     .from(suppliers)
@@ -138,6 +145,18 @@ export async function getSupplierLedger(supplierId: string) {
 
   if (!supplier) {
     throw new NotFoundError("Supplier not found", "SUPPLIER_NOT_FOUND");
+  }
+
+  const purchaseConds = [eq(purchases.supplierId, supplierId)];
+  if (query.from) purchaseConds.push(gte(purchases.purchaseDate, query.from));
+  if (query.to) purchaseConds.push(lte(purchases.purchaseDate, query.to));
+
+  const paymentConds = [eq(supplierPayments.supplierId, supplierId)];
+  if (query.from) {
+    paymentConds.push(gte(supplierPayments.paidAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+  }
+  if (query.to) {
+    paymentConds.push(lte(supplierPayments.paidAt, new Date(`${query.to}T23:59:59.999+06:00`)));
   }
 
   const [unpaidReceives, recentPurchases, recentPayments] = await Promise.all([
@@ -162,17 +181,41 @@ export async function getSupplierLedger(supplierId: string) {
       )
       .orderBy(asc(purchases.purchaseDate), asc(purchases.createdAt)),
     db
-      .select()
+      .select({
+        id: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        supplierId: purchases.supplierId,
+        supplierInvoiceNo: purchases.supplierInvoiceNo,
+        purchaseDate: purchases.purchaseDate,
+        totalAmount: purchases.totalAmount,
+        paidAmount: purchases.paidAmount,
+        dueAmount: purchases.dueAmount,
+        paymentStatus: purchases.paymentStatus,
+        status: purchases.status,
+        createdAt: purchases.createdAt,
+        itemCount: sql<number>`(SELECT count(*)::int FROM purchase_items pi WHERE pi.purchase_id = ${purchases.id})`,
+        attachmentCount: sql<number>`(SELECT count(*)::int FROM purchase_attachments pa WHERE pa.purchase_id = ${purchases.id})`,
+      })
       .from(purchases)
-      .where(eq(purchases.supplierId, supplierId))
-      .orderBy(desc(purchases.createdAt))
-      .limit(25),
+      .where(and(...purchaseConds))
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
+      .limit(50),
     db
-      .select()
+      .select({
+        id: supplierPayments.id,
+        voucherNo: supplierPayments.voucherNo,
+        supplierId: supplierPayments.supplierId,
+        amount: supplierPayments.amount,
+        paymentMethod: supplierPayments.paymentMethod,
+        referenceNo: supplierPayments.referenceNo,
+        status: supplierPayments.status,
+        paidAt: supplierPayments.paidAt,
+        receiveCount: sql<number>`(SELECT count(*)::int FROM supplier_payment_allocations spa WHERE spa.supplier_payment_id = ${supplierPayments.id})`,
+      })
       .from(supplierPayments)
-      .where(eq(supplierPayments.supplierId, supplierId))
+      .where(and(...paymentConds))
       .orderBy(desc(supplierPayments.paidAt))
-      .limit(25),
+      .limit(50),
   ]);
 
   return {

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "../../config/database.js";
 import { buildPaginationMeta } from "../../common/utils/pagination.js";
 import { products, stockMovements, users } from "../../db/schema/index.js";
@@ -14,6 +14,12 @@ export async function listStockMovements(
   }
   if (query.movementType) {
     conditions.push(eq(stockMovements.movementType, query.movementType));
+  }
+  if (query.from) {
+    conditions.push(gte(stockMovements.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+  }
+  if (query.to) {
+    conditions.push(lte(stockMovements.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;

@@ -208,7 +208,7 @@ export function PurchaseDetailModal({
             ? `${detail.supplierName} · Date: ${detail.purchaseDate}`
             : "Loading stock-in details"
         }
-        maxWidthClass="max-w-4xl"
+        maxWidthClass="max-w-6xl"
       >
         {detailQuery.isLoading ? (
           <p className="text-xs text-muted-foreground py-8 text-center">Loading receive details...</p>

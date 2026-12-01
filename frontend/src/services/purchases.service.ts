@@ -17,6 +17,7 @@ export const suppliersService = {
       limit?: number;
       search?: string;
       activeOnly?: boolean;
+      isActive?: "true" | "false";
       withPayableOnly?: boolean;
     } = {},
   ) {
@@ -25,6 +26,7 @@ export const suppliersService = {
     if (params.limit) sp.set("limit", String(params.limit));
     if (params.search) sp.set("search", params.search);
     if (params.activeOnly) sp.set("activeOnly", "true");
+    if (params.isActive) sp.set("isActive", params.isActive);
     if (params.withPayableOnly) sp.set("withPayableOnly", "true");
     const qs = sp.toString();
     return apiRequest<SupplierRecord[]>(`/api/v1/suppliers${qs ? `?${qs}` : ""}`);
@@ -63,8 +65,14 @@ export const suppliersService = {
     return res.data;
   },
 
-  async getLedger(supplierId: string) {
-    const res = await apiRequest<SupplierLedgerResponse>(`/api/v1/suppliers/${supplierId}/ledger`);
+  async getLedger(supplierId: string, params: { from?: string; to?: string } = {}) {
+    const sp = new URLSearchParams();
+    if (params.from) sp.set("from", params.from);
+    if (params.to) sp.set("to", params.to);
+    const qs = sp.toString();
+    const res = await apiRequest<SupplierLedgerResponse>(
+      `/api/v1/suppliers/${supplierId}/ledger${qs ? `?${qs}` : ""}`,
+    );
     return res.data;
   },
 };
@@ -94,6 +102,7 @@ export const purchasesService = {
       search?: string;
       supplierId?: string;
       paymentStatus?: string;
+      status?: string;
       unpaidOnly?: boolean;
       from?: string;
       to?: string;
@@ -105,6 +114,7 @@ export const purchasesService = {
     if (params.search) sp.set("search", params.search);
     if (params.supplierId) sp.set("supplierId", params.supplierId);
     if (params.paymentStatus) sp.set("paymentStatus", params.paymentStatus);
+    if (params.status) sp.set("status", params.status);
     if (params.unpaidOnly) sp.set("unpaidOnly", "true");
     if (params.from) sp.set("from", params.from);
     if (params.to) sp.set("to", params.to);
@@ -160,12 +170,27 @@ export const purchasesService = {
 };
 
 export const supplierPaymentsService = {
-  async list(params: { page?: number; limit?: number; supplierId?: string; status?: string } = {}) {
+  async list(
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      supplierId?: string;
+      paymentMethod?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ) {
     const sp = new URLSearchParams();
     if (params.page) sp.set("page", String(params.page));
     if (params.limit) sp.set("limit", String(params.limit));
+    if (params.search) sp.set("search", params.search);
     if (params.supplierId) sp.set("supplierId", params.supplierId);
+    if (params.paymentMethod) sp.set("paymentMethod", params.paymentMethod);
     if (params.status) sp.set("status", params.status);
+    if (params.from) sp.set("from", params.from);
+    if (params.to) sp.set("to", params.to);
     const qs = sp.toString();
     return apiRequest<SupplierPaymentListItem[]>(
       `/api/v1/supplier-payments${qs ? `?${qs}` : ""}`,

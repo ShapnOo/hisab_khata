@@ -17,7 +17,7 @@ export function NativeModal({
   onClose,
   title,
   subtitle,
-  maxWidthClass = "max-w-lg",
+  maxWidthClass = "max-w-2xl",
   children,
 }: NativeModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -56,27 +56,27 @@ export function NativeModal({
           onClose();
         }
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-2xl border border-border/80 bg-card text-card-foreground p-0 shadow-2xl`}
+      className={`m-auto w-[calc(100%-1.5rem)] sm:w-[calc(100%-3rem)] ${maxWidthClass} rounded-2xl border border-border/80 bg-card text-card-foreground p-0 shadow-2xl backdrop:bg-slate-950/55 backdrop:backdrop-blur-xs`}
     >
-      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/70">
+      <div className="flex items-start justify-between gap-4 px-5 py-4 sm:px-7 sm:py-5 border-b border-border/70">
         <div>
-          <h2 id={titleId} className="text-sm font-extrabold tracking-tight text-foreground">
+          <h2 id={titleId} className="text-sm sm:text-base font-extrabold tracking-tight text-foreground">
             {title}
           </h2>
           {subtitle && (
-            <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{subtitle}</p>
+            <p className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-0.5">{subtitle}</p>
           )}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close modal"
-          className="size-7 rounded-lg grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="size-8 rounded-lg grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
         >
           <X className="size-4" />
         </button>
       </div>
-      <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
+      <div className="p-5 sm:p-7 max-h-[84vh] overflow-y-auto">{children}</div>
     </dialog>
   );
 }

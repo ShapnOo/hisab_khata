@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
 import {
@@ -33,8 +33,22 @@ function generateReceiptNo(): string {
 
 export async function listCustomerPayments(query: ListCustomerPaymentsQuery) {
   const conditions = [];
+  if (query.search) {
+    const pattern = `%${query.search}%`;
+    conditions.push(
+      or(
+        ilike(customerPayments.receiptNo, pattern),
+        ilike(customerPayments.referenceNo, pattern),
+        ilike(customers.name, pattern),
+        ilike(customers.phone, pattern),
+      )!,
+    );
+  }
   if (query.customerId) conditions.push(eq(customerPayments.customerId, query.customerId));
+  if (query.paymentMethod) conditions.push(eq(customerPayments.paymentMethod, query.paymentMethod));
   if (query.status) conditions.push(eq(customerPayments.status, query.status));
+  if (query.from) conditions.push(gte(customerPayments.paidAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+  if (query.to) conditions.push(lte(customerPayments.paidAt, new Date(`${query.to}T23:59:59.999+06:00`)));
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.limit;
@@ -66,6 +80,7 @@ export async function listCustomerPayments(query: ListCustomerPaymentsQuery) {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(customerPayments)
+      .innerJoin(customers, eq(customerPayments.customerId, customers.id))
       .where(whereClause),
   ]);
 

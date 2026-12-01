@@ -18,7 +18,7 @@ export function AuditLogDetailModal({
       onClose={onClose}
       title={`Audit Entry: ${log?.action ?? ""}`}
       subtitle={`Request ID: ${log?.requestId ?? "N/A"}`}
-      maxWidthClass="max-w-2xl"
+      maxWidthClass="max-w-4xl"
     >
       {log && (
         <div className="space-y-3 text-xs">

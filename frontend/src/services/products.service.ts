@@ -131,6 +131,7 @@ export const productsService = {
     brandId?: string;
     lowStockOnly?: boolean;
     activeOnly?: boolean;
+    isActive?: "true" | "false";
   }) {
     const sp = new URLSearchParams();
     if (params.page) sp.set("page", String(params.page));
@@ -141,6 +142,7 @@ export const productsService = {
     if (params.brandId) sp.set("brandId", params.brandId);
     if (params.lowStockOnly) sp.set("lowStockOnly", "true");
     if (params.activeOnly) sp.set("activeOnly", "true");
+    if (params.isActive) sp.set("isActive", params.isActive);
     const qs = sp.toString();
     return apiRequest<ProductRecord[]>(`/api/v1/products${qs ? `?${qs}` : ""}`);
   },
@@ -163,11 +165,21 @@ export const productsService = {
 };
 
 export const stockMovementsService = {
-  async list(params: { page?: number; limit?: number; productId?: string }) {
+  async list(params: {
+    page?: number;
+    limit?: number;
+    productId?: string;
+    movementType?: string;
+    from?: string;
+    to?: string;
+  }) {
     const sp = new URLSearchParams();
     if (params.page) sp.set("page", String(params.page));
     if (params.limit) sp.set("limit", String(params.limit));
     if (params.productId) sp.set("productId", params.productId);
+    if (params.movementType) sp.set("movementType", params.movementType);
+    if (params.from) sp.set("from", params.from);
+    if (params.to) sp.set("to", params.to);
     const qs = sp.toString();
     return apiRequest<StockMovementRecord[]>(`/api/v1/stock-movements${qs ? `?${qs}` : ""}`);
   },

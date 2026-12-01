@@ -15,10 +15,21 @@ export const listCustomersQuerySchema = paginationQuerySchema
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+    isActive: z
+      .enum(["true", "false"])
+      .transform((v) => v === "true")
+      .optional(),
     withDueOnly: z
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+  })
+  .strict();
+
+export const customerLedgerQuerySchema = z
+  .object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   })
   .strict();
 
@@ -50,5 +61,6 @@ export const updateCustomerSchema = z
   });
 
 export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
+export type CustomerLedgerQuery = z.infer<typeof customerLedgerQuerySchema>;
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
 export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

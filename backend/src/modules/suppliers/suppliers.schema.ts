@@ -14,10 +14,21 @@ export const listSuppliersQuerySchema = paginationQuerySchema
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+    isActive: z
+      .enum(["true", "false"])
+      .transform((v) => v === "true")
+      .optional(),
     withPayableOnly: z
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+  })
+  .strict();
+
+export const supplierLedgerQuerySchema = z
+  .object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   })
   .strict();
 
@@ -47,5 +58,6 @@ export const updateSupplierSchema = z
   });
 
 export type ListSuppliersQuery = z.infer<typeof listSuppliersQuerySchema>;
+export type SupplierLedgerQuery = z.infer<typeof supplierLedgerQuerySchema>;
 export type CreateSupplierInput = z.infer<typeof createSupplierSchema>;
 export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;

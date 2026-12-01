@@ -106,7 +106,7 @@ export function CustomerReceiptModal({
             ? `${detail.customerName} · ${formatDateTime(detail.paidAt)}`
             : "Loading receipt details"
         }
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-5xl"
       >
         {detailQuery.isLoading ? (
           <p className="text-xs text-muted-foreground py-8 text-center">Loading receipt...</p>

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
 import {
@@ -33,8 +33,22 @@ function generateVoucherNo(): string {
 
 export async function listSupplierPayments(query: ListSupplierPaymentsQuery) {
   const conditions = [];
+  if (query.search) {
+    const pattern = `%${query.search}%`;
+    conditions.push(
+      or(
+        ilike(supplierPayments.voucherNo, pattern),
+        ilike(supplierPayments.referenceNo, pattern),
+        ilike(suppliers.name, pattern),
+        ilike(suppliers.phone, pattern),
+      )!,
+    );
+  }
   if (query.supplierId) conditions.push(eq(supplierPayments.supplierId, query.supplierId));
+  if (query.paymentMethod) conditions.push(eq(supplierPayments.paymentMethod, query.paymentMethod));
   if (query.status) conditions.push(eq(supplierPayments.status, query.status));
+  if (query.from) conditions.push(gte(supplierPayments.paidAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+  if (query.to) conditions.push(lte(supplierPayments.paidAt, new Date(`${query.to}T23:59:59.999+06:00`)));
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.limit;
@@ -65,6 +79,7 @@ export async function listSupplierPayments(query: ListSupplierPaymentsQuery) {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(supplierPayments)
+      .innerJoin(suppliers, eq(supplierPayments.supplierId, suppliers.id))
       .where(whereClause),
   ]);
 

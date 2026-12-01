@@ -3,6 +3,7 @@ import { sendSuccess } from "../../common/http/apiResponse.js";
 import type {
   CreateSupplierInput,
   ListSuppliersQuery,
+  SupplierLedgerQuery,
   UpdateSupplierInput,
 } from "./suppliers.schema.js";
 import {
@@ -33,6 +34,7 @@ export async function updateSupplierHandler(req: Request, res: Response): Promis
 
 export async function getSupplierLedgerHandler(req: Request, res: Response): Promise<void> {
   const { supplierId } = req.params as unknown as { supplierId: string };
-  const ledger = await getSupplierLedger(supplierId);
+  const query = req.query as unknown as SupplierLedgerQuery;
+  const ledger = await getSupplierLedger(supplierId, query);
   sendSuccess(res, ledger);
 }

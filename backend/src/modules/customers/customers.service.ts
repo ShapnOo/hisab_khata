@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, ilike, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, lte, ne, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
 import { ConflictError, NotFoundError } from "../../common/errors/AppError.js";
@@ -8,6 +8,7 @@ import { customerPayments, customers, sales, users } from "../../db/schema/index
 import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreateCustomerInput,
+  CustomerLedgerQuery,
   ListCustomersQuery,
   UpdateCustomerInput,
 } from "./customers.schema.js";
@@ -54,6 +55,9 @@ export async function listCustomers(query: ListCustomersQuery) {
   }
   if (query.activeOnly) {
     conditions.push(eq(customers.isActive, true));
+  }
+  if (query.isActive !== undefined) {
+    conditions.push(eq(customers.isActive, query.isActive));
   }
   if (query.withDueOnly) {
     conditions.push(gt(customers.currentDue, "0.00"));
@@ -211,7 +215,10 @@ export async function updateCustomer(
   return updated;
 }
 
-export async function getCustomerLedger(customerId: string) {
+export async function getCustomerLedger(
+  customerId: string,
+  query: CustomerLedgerQuery = {},
+) {
   const customerRows = await db
     .select()
     .from(customers)
@@ -222,6 +229,17 @@ export async function getCustomerLedger(customerId: string) {
   if (!customer) {
     throw new NotFoundError("Customer not found", "CUSTOMER_NOT_FOUND");
   }
+
+  const fromDate = query.from ? new Date(`${query.from}T00:00:00.000+06:00`) : null;
+  const toDate = query.to ? new Date(`${query.to}T23:59:59.999+06:00`) : null;
+
+  const recentSalesConds = [eq(sales.customerId, customerId)];
+  if (fromDate) recentSalesConds.push(gte(sales.createdAt, fromDate));
+  if (toDate) recentSalesConds.push(lte(sales.createdAt, toDate));
+
+  const recentPayConds = [eq(customerPayments.customerId, customerId)];
+  if (fromDate) recentPayConds.push(gte(customerPayments.paidAt, fromDate));
+  if (toDate) recentPayConds.push(lte(customerPayments.paidAt, toDate));
 
   const [unpaidSales, recentSales, recentPayments] = await Promise.all([
     db
@@ -257,9 +275,9 @@ export async function getCustomerLedger(customerId: string) {
         createdAt: sales.createdAt,
       })
       .from(sales)
-      .where(eq(sales.customerId, customerId))
+      .where(and(...recentSalesConds))
       .orderBy(desc(sales.createdAt))
-      .limit(25),
+      .limit(50),
     db
       .select({
         id: customerPayments.id,
@@ -279,9 +297,9 @@ export async function getCustomerLedger(customerId: string) {
       .from(customerPayments)
       .innerJoin(customers, eq(customerPayments.customerId, customers.id))
       .innerJoin(users, eq(customerPayments.receivedBy, users.id))
-      .where(eq(customerPayments.customerId, customerId))
+      .where(and(...recentPayConds))
       .orderBy(desc(customerPayments.paidAt))
-      .limit(25),
+      .limit(50),
   ]);
 
   const openInvoiceDueDec = unpaidSales.reduce(
