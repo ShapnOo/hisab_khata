@@ -235,22 +235,38 @@ dialog::backdrop {
 
 @media print {
   @page {
-    size: A4;
-    margin: 12mm;
+    size: A4 portrait;
+    margin: 10mm 12mm;
   }
 
   html,
   body {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
+  /* Break out of Next.js flex shell so tables paginate & align cleanly */
+  body > div,
+  main,
+  main > div {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
   .no-print,
   aside,
   header,
-  nav {
+  nav,
+  nextjs-portal {
     display: none !important;
   }
 
@@ -259,6 +275,7 @@ dialog::backdrop {
   }
 
   dialog[open] {
+    display: block !important;
     position: static !important;
     inset: auto !important;
     width: 100% !important;
@@ -279,14 +296,41 @@ dialog::backdrop {
 
   .printable-invoice,
   .printable-report {
+    width: 100% !important;
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
+    margin: 0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
   }
 
+  .printable-invoice .overflow-x-auto,
+  .printable-report .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .printable-invoice table,
   .printable-report table {
-    font-size: 11px !important;
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10.5px !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .printable-invoice thead,
+  .printable-report thead {
+    display: table-header-group;
+  }
+
+  .printable-invoice tfoot,
+  .printable-report tfoot {
+    display: table-row-group;
+  }
+
+  .printable-invoice tr,
+  .printable-report tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

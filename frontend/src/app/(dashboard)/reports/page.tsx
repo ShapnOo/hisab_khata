@@ -93,6 +93,8 @@ export default function ReportsPage() {
       billDue: sumField(b.billWiseProfitRows, (r) => r.dueAmount),
       billDisc: sumField(b.billWiseProfitRows, (r) => r.discountAmount),
       purTotal: sumField(b.purchaseRows, (r) => r.totalAmount),
+      purOther: sumField(b.purchaseRows, (r) => r.otherCostAmount),
+      purLanded: sumField(b.purchaseRows, (r) => r.landedTotal),
       purPaid: sumField(b.purchaseRows, (r) => r.paidAmount),
       purDue: sumField(b.purchaseRows, (r) => r.dueAmount),
       custDue: sumField(b.customerDueRows, (r) => r.currentDue),
@@ -204,7 +206,7 @@ export default function ReportsPage() {
       {/* Printable Minimal Report Sheet */}
       <div className="printable-report rounded-xl border border-border/70 bg-white p-5 sm:p-7 text-slate-900 shadow-2xs space-y-5">
         {/* Report Paper Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 pb-4">
+        <div className="flex flex-col sm:flex-row print:flex-row sm:items-end print:items-end justify-between gap-3 border-b border-slate-300 pb-3.5">
           <div className="space-y-1">
             <BrandLogo size="sm" />
             <h2 className="text-base font-extrabold tracking-tight text-slate-900 pt-1">
@@ -212,7 +214,7 @@ export default function ReportsPage() {
             </h2>
             <p className="text-[11px] text-slate-500">{filterLabel}</p>
           </div>
-          <div className="text-[11px] text-slate-500 sm:text-right">
+          <div className="text-[11px] text-slate-500 sm:text-right print:text-right">
             <div>Generated: {new Date().toLocaleString()}</div>
           </div>
         </div>
@@ -227,7 +229,7 @@ export default function ReportsPage() {
             {activeTab === "pnl" && (
               <div className="space-y-5">
                 {/* Minimal P&L Summary Table */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-6 print:grid-cols-6 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
                       Total Revenue
@@ -238,7 +240,7 @@ export default function ReportsPage() {
                   </div>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                      Cost of Goods (COGS)
+                      COGS
                     </div>
                     <div className="mt-0.5 font-mono text-sm font-bold text-slate-700">
                       {formatCurrency(pv.summary.totalCostOfGoods)}
@@ -246,22 +248,38 @@ export default function ReportsPage() {
                   </div>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                      Discounts Given
-                    </div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-slate-700">
-                      {formatCurrency(pv.summary.totalDiscount)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                      Gross Profit / Loss
+                      Gross Profit
                     </div>
                     <div
-                      className={`mt-0.5 font-mono text-sm font-black ${
+                      className={`mt-0.5 font-mono text-sm font-bold ${
                         Number(pv.summary.grossProfit) >= 0 ? "text-emerald-700" : "text-red-600"
                       }`}
                     >
                       {formatCurrency(pv.summary.grossProfit)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Other Costing
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-amber-700">
+                      -{formatCurrency(biz.totalPurchaseOtherCost)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                      Net Profit / Loss
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-sm font-black ${
+                        Number(pv.summary.grossProfit) - Number(biz.totalPurchaseOtherCost) >= 0
+                          ? "text-emerald-700"
+                          : "text-red-600"
+                      }`}
+                    >
+                      {formatCurrency(
+                        Number(pv.summary.grossProfit) - Number(biz.totalPurchaseOtherCost)
+                      )}
                     </div>
                   </div>
                   <div>
@@ -552,7 +570,9 @@ export default function ReportsPage() {
                       <th className="py-2 px-2.5">Date</th>
                       <th className="py-2 px-2.5">Supplier</th>
                       <th className="py-2 px-2.5">Supplier Inv</th>
-                      <th className="py-2 px-2.5 text-right">Total Cost</th>
+                      <th className="py-2 px-2.5 text-right">Items Cost</th>
+                      <th className="py-2 px-2.5 text-right">Other Cost</th>
+                      <th className="py-2 px-2.5 text-right">Landed Total</th>
                       <th className="py-2 px-2.5 text-right">Paid</th>
                       <th className="py-2 px-2.5 text-right">Payable Due</th>
                       <th className="py-2 px-2.5 text-right">Status</th>
@@ -561,7 +581,7 @@ export default function ReportsPage() {
                   <tbody className="divide-y divide-slate-100">
                     {biz.purchaseRows.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-500">
+                        <td colSpan={10} className="py-8 text-center text-slate-500">
                           No stock-in purchases found.
                         </td>
                       </tr>
@@ -578,8 +598,17 @@ export default function ReportsPage() {
                           <td className="py-2 px-2.5 font-mono text-slate-500">
                             {p.supplierInvoiceNo || "—"}
                           </td>
-                          <td className="py-2 px-2.5 text-right font-mono font-bold">
+                          <td className="py-2 px-2.5 text-right font-mono">
                             {formatCurrency(p.totalAmount)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono text-amber-700">
+                            <div>{formatCurrency(p.otherCostAmount)}</div>
+                            {p.otherCostNote && (
+                              <div className="text-[10px] text-slate-400">{p.otherCostNote}</div>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono font-bold">
+                            {formatCurrency(p.landedTotal)}
                           </td>
                           <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
                             {formatCurrency(p.paidAmount)}
@@ -604,6 +633,12 @@ export default function ReportsPage() {
                         </td>
                         <td className="py-2 px-2.5 text-right font-mono">
                           {formatCurrency(totals.purTotal)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono text-amber-700">
+                          {formatCurrency(totals.purOther)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono">
+                          {formatCurrency(totals.purLanded)}
                         </td>
                         <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
                           {formatCurrency(totals.purPaid)}

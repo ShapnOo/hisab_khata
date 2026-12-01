@@ -217,9 +217,6 @@ export function PosCartPane({
                       />
                     </div>
                   </div>
-                  <div className="mt-0.5 text-[9px] text-muted-foreground">
-                    Sug: {formatCurrency(suggested)}
-                  </div>
                 </td>
 
                 {/* Net Total */}

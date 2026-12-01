@@ -465,6 +465,7 @@ export interface DashboardSummaryResponse {
   todaySingleCount: number;
   todayBulkSales: string;
   todayBulkCount: number;
+  todayGrossProfit: string | null;
   totalStockValue: string | null;
   totalProducts: number;
   lowStockCount: number;
@@ -490,6 +491,41 @@ export interface DashboardSummaryResponse {
     paymentStatus: SalePaymentStatus;
     createdByName: string | null;
     createdAt: string;
+  }>;
+  recentPurchases: Array<{
+    id: string;
+    purchaseNo: string;
+    supplierName: string;
+    purchaseDate: string;
+    totalAmount: string;
+    dueAmount: string;
+    paymentStatus: "PAID" | "PARTIAL" | "DUE";
+  }>;
+  topCustomerDues: Array<{
+    id: string;
+    name: string;
+    phone: string | null;
+    customerType: CustomerType;
+    currentDue: string;
+  }>;
+  topSupplierPayables: Array<{
+    id: string;
+    name: string;
+    companyName: string | null;
+    currentPayable: string;
+  }>;
+  topProducts: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    unitLabel: string;
+    qtySold: string;
+    revenue: string;
+  }>;
+  salesTrend7d: Array<{
+    date: string;
+    singleSales: number;
+    bulkSales: number;
   }>;
 }
 

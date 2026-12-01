@@ -25,9 +25,12 @@ function getBdTodayRange(): { bdDate: string; start: Date; end: Date } {
 
 export async function getDashboardSummary(canViewCost: boolean) {
   const { bdDate, start, end } = getBdTodayRange();
+  const sevenDaysAgo = new Date(start.getTime() - 6 * 24 * 60 * 60 * 1000);
+  const thirtyDaysAgo = new Date(start.getTime() - 29 * 24 * 60 * 60 * 1000);
 
   const [
     todaySalesByMode,
+    todayCogsRes,
     inventoryStats,
     customerDueRes,
     supplierPayableRes,
@@ -35,6 +38,11 @@ export async function getDashboardSummary(canViewCost: boolean) {
     todaySupplierPaidRes,
     lowStockProducts,
     recentSales,
+    recentPurchases,
+    topCustomerDues,
+    topSupplierPayables,
+    topProducts,
+    trendRaw,
   ] = await Promise.all([
     db
       .select({
@@ -51,6 +59,19 @@ export async function getDashboardSummary(canViewCost: boolean) {
         ),
       )
       .groupBy(sales.defaultSaleMode),
+    db
+      .select({
+        cogs: sql<string>`COALESCE(SUM(${saleItems.qty} * ${saleItems.unitCostSnapshot}), 0)::numeric(14,2)::text`,
+      })
+      .from(saleItems)
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(
+        and(
+          eq(sales.status, "COMPLETED"),
+          gte(sales.createdAt, start),
+          lte(sales.createdAt, end),
+        ),
+      ),
     db
       .select({
         totalStockValue: sql<string>`COALESCE(SUM(${products.currentStock} * ${products.weightedAvgCost}), 0)::numeric(14,2)::text`,
@@ -132,11 +153,100 @@ export async function getDashboardSummary(canViewCost: boolean) {
       .where(eq(sales.status, "COMPLETED"))
       .orderBy(desc(sales.createdAt))
       .limit(5),
+    db
+      .select({
+        id: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        supplierName: suppliers.name,
+        purchaseDate: purchases.purchaseDate,
+        totalAmount: purchases.totalAmount,
+        dueAmount: purchases.dueAmount,
+        paymentStatus: purchases.paymentStatus,
+      })
+      .from(purchases)
+      .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+      .where(eq(purchases.status, "COMPLETED"))
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
+      .limit(5),
+    db
+      .select({
+        id: customers.id,
+        name: customers.name,
+        phone: customers.phone,
+        customerType: customers.customerType,
+        currentDue: customers.currentDue,
+      })
+      .from(customers)
+      .where(and(eq(customers.isActive, true), sql`${customers.currentDue} > 0`))
+      .orderBy(desc(customers.currentDue))
+      .limit(5),
+    db
+      .select({
+        id: suppliers.id,
+        name: suppliers.name,
+        companyName: suppliers.companyName,
+        currentPayable: suppliers.currentPayable,
+      })
+      .from(suppliers)
+      .where(and(eq(suppliers.isActive, true), sql`${suppliers.currentPayable} > 0`))
+      .orderBy(desc(suppliers.currentPayable))
+      .limit(5),
+    db
+      .select({
+        id: products.id,
+        name: products.name,
+        sku: products.sku,
+        unitLabel: products.unitLabel,
+        qtySold: sql<string>`COALESCE(SUM(${saleItems.qty}), 0)`,
+        revenue: sql<string>`COALESCE(SUM(${saleItems.lineTotal}), 0)::numeric(14,2)::text`,
+      })
+      .from(saleItems)
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .innerJoin(products, eq(saleItems.productId, products.id))
+      .where(and(eq(sales.status, "COMPLETED"), gte(sales.createdAt, thirtyDaysAgo)))
+      .groupBy(products.id, products.name, products.sku, products.unitLabel)
+      .orderBy(desc(sql`COALESCE(SUM(${saleItems.lineTotal}), 0)`))
+      .limit(5),
+    db
+      .select({
+        day: sql<string>`to_char(${sales.createdAt} AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD')`,
+        mode: sales.defaultSaleMode,
+        total: sql<string>`COALESCE(SUM(${sales.totalAmount}), 0)::numeric(14,2)::text`,
+      })
+      .from(sales)
+      .where(and(eq(sales.status, "COMPLETED"), gte(sales.createdAt, sevenDaysAgo)))
+      .groupBy(
+        sql`to_char(${sales.createdAt} AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD')`,
+        sales.defaultSaleMode,
+      ),
   ]);
 
   const singleRow = todaySalesByMode.find((r) => r.mode === "SINGLE");
   const bulkRow = todaySalesByMode.find((r) => r.mode === "BULK");
   const invStat = inventoryStats[0];
+
+  const todayRevenueDec = dec(singleRow?.total ?? 0).plus(dec(bulkRow?.total ?? 0));
+  const todayCogsDec = dec(todayCogsRes[0]?.cogs ?? 0);
+  const todayGrossProfit = canViewCost ? toMoneyString(todayRevenueDec.minus(todayCogsDec)) : null;
+
+  const trendMap = new Map<string, { singleSales: number; bulkSales: number }>();
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(start.getTime() - i * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    trendMap.set(d, { singleSales: 0, bulkSales: 0 });
+  }
+  for (const row of trendRaw) {
+    const bucket = trendMap.get(row.day);
+    if (!bucket) continue;
+    if (row.mode === "BULK") bucket.bulkSales = Number(row.total);
+    else bucket.singleSales = Number(row.total);
+  }
+  const salesTrend7d = Array.from(trendMap.entries()).map(([date, vals]) => ({
+    date,
+    singleSales: vals.singleSales,
+    bulkSales: vals.bulkSales,
+  }));
 
   return {
     asOfDate: bdDate,
@@ -144,6 +254,7 @@ export async function getDashboardSummary(canViewCost: boolean) {
     todaySingleCount: singleRow?.count ?? 0,
     todayBulkSales: bulkRow?.total ?? "0.00",
     todayBulkCount: bulkRow?.count ?? 0,
+    todayGrossProfit,
     totalStockValue: canViewCost ? (invStat?.totalStockValue ?? "0.00") : null,
     totalProducts: invStat?.totalProducts ?? 0,
     lowStockCount: invStat?.lowStockCount ?? 0,
@@ -153,6 +264,11 @@ export async function getDashboardSummary(canViewCost: boolean) {
     todaySupplierPaid: todaySupplierPaidRes[0]?.total ?? "0.00",
     lowStockProducts,
     recentSales,
+    recentPurchases,
+    topCustomerDues,
+    topSupplierPayables,
+    topProducts,
+    salesTrend7d,
   };
 }
 

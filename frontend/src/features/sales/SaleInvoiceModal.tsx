@@ -94,7 +94,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
           {/* Clean, Classy Printable Paper Invoice */}
           <div className="printable-invoice rounded-xl border border-border/70 bg-white p-6 sm:p-8 text-slate-900 shadow-2xs space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900/10 pb-5">
+            <div className="flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4 border-b-2 border-slate-900/10 pb-5">
               <div className="space-y-1.5">
                 <BrandLogo size="md" />
                 <p className="text-xs text-slate-500">
@@ -102,7 +102,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
                 </p>
               </div>
 
-              <div className="sm:text-right space-y-1">
+              <div className="sm:text-right print:text-right space-y-1">
                 <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">
                   Invoice
                 </div>
@@ -136,7 +136,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
             )}
 
             {/* Bill To & Invoice Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 text-xs">
               <div className="space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Bill To
@@ -148,7 +148,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
                 )}
               </div>
 
-              <div className="space-y-1 sm:text-right">
+              <div className="space-y-1 sm:text-right print:text-right">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Invoice Summary
                 </div>
@@ -209,8 +209,8 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
             </div>
 
             {/* Notes / Payments + Totals */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 pt-2">
-              <div className="sm:col-span-7 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-6 pt-2">
+              <div className="sm:col-span-7 print:col-span-7 space-y-3 text-xs">
                 {sale.payments.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -245,7 +245,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
                 )}
               </div>
 
-              <div className="sm:col-span-5 space-y-2 text-xs">
+              <div className="sm:col-span-5 print:col-span-5 space-y-2 text-xs">
                 <div className="flex justify-between text-slate-600">
                   <span>Subtotal</span>
                   <span className="font-mono">{formatCurrency(sale.subtotalAmount)}</span>
