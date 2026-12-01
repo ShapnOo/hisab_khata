@@ -466,6 +466,7 @@ export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
 }
 
 export async function getBusinessReports(query: ProfitVarianceQuery) {
+  const rowLimit = query.limit ?? 500;
   const baseSaleConditions = [eq(sales.status, "COMPLETED")];
   if (query.from) {
     baseSaleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
@@ -551,7 +552,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
         sales.paymentStatus,
       )
       .orderBy(desc(sales.createdAt))
-      .limit(200),
+      .limit(rowLimit),
 
     // 3. Purchase (Stock-In) Register
     db
@@ -572,7 +573,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
       .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
       .where(and(...purchaseConditions))
       .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
-      .limit(200),
+      .limit(rowLimit),
 
     db
       .select({

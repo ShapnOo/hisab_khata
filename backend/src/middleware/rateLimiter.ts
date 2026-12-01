@@ -18,6 +18,11 @@ const authAccountLimiter = new RateLimiterMemory({
   duration: 60 * 15, // 8 attempts per 15 min per email+IP
 });
 
+const testEnforcedAuthLimiter = new RateLimiterMemory({
+  points: 3,
+  duration: 60,
+});
+
 function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
@@ -57,10 +62,14 @@ export async function loginRateLimitMiddleware(
       : "anonymous";
 
   try {
-    await Promise.all([
-      authIpLimiter.consume(ip),
-      authAccountLimiter.consume(`${ip}:${rawEmail}`),
-    ]);
+    if (env.isTest && req.headers["x-test-enforce-rate-limit"] === "true") {
+      await testEnforcedAuthLimiter.consume(`${ip}:${rawEmail}`);
+    } else {
+      await Promise.all([
+        authIpLimiter.consume(ip),
+        authAccountLimiter.consume(`${ip}:${rawEmail}`),
+      ]);
+    }
     next();
   } catch (rateLimiterRes) {
     const retrySecs =

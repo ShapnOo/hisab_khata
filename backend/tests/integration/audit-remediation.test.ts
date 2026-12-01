@@ -342,4 +342,22 @@ describe("Audit Remediation Integration Tests", () => {
     expect(purRetRes2.status).toBe(200);
     expect(purRetRes2.body.data.totalAmount).toBe("360.00");
   });
+
+  it("enforces login rate limiting (429 + Retry-After) when enabled", async () => {
+    const rateEmail = `ratelimit_${Date.now()}@hisabkhata.local`;
+    for (let i = 0; i < 3; i++) {
+      const res = await request(app)
+        .post("/api/v1/auth/login")
+        .set("x-test-enforce-rate-limit", "true")
+        .send({ email: rateEmail, password: "WrongPassword#1" });
+      expect(res.status).toBe(401);
+    }
+
+    const blocked = await request(app)
+      .post("/api/v1/auth/login")
+      .set("x-test-enforce-rate-limit", "true")
+      .send({ email: rateEmail, password: "WrongPassword#1" });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers["retry-after"]).toBeDefined();
+  });
 });

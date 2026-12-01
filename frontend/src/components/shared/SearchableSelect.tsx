@@ -23,6 +23,7 @@ export interface SearchableSelectProps {
   disabled?: boolean;
   quickAddLabel?: string;
   onQuickAdd?: () => void;
+  onSearchChange?: (query: string) => void;
   ariaLabel?: string;
   className?: string;
 }
@@ -38,6 +39,7 @@ export function SearchableSelect({
   disabled = false,
   quickAddLabel,
   onQuickAdd,
+  onSearchChange,
   ariaLabel,
   className,
 }: SearchableSelectProps) {
@@ -75,6 +77,14 @@ export function SearchableSelect({
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
+
+  useEffect(() => {
+    if (!onSearchChange || !open) return;
+    const timer = setTimeout(() => {
+      onSearchChange(query.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, open, onSearchChange]);
 
   const toggleOpen = () => {
     if (disabled) return;

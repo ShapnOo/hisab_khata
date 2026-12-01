@@ -31,6 +31,7 @@ export default function SalesPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 250);
   const [customerId, setCustomerId] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [saleMode, setSaleMode] = useState<SaleMode | "">("");
   const [paymentStatus, setPaymentStatus] = useState<SalePaymentStatus | "">("");
   const [status, setStatus] = useState<SaleStatus | "">("");
@@ -39,8 +40,12 @@ export default function SalesPage() {
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
   const { data: customersRes } = useQuery({
-    queryKey: ["sales-filter-customers"],
-    queryFn: () => customersService.list({ limit: 100 }),
+    queryKey: ["sales-filter-customers", customerSearch],
+    queryFn: () =>
+      customersService.list({
+        limit: 100,
+        search: customerSearch || undefined,
+      }),
   });
 
   const { data: salesRes, isLoading } = useQuery({
@@ -220,6 +225,7 @@ export default function SalesPage() {
             setPage(1);
             setCustomerId(val);
           }}
+          onSearchChange={setCustomerSearch}
           placeholder="All Customers"
           options={[
             { value: "", label: "All Customers" },

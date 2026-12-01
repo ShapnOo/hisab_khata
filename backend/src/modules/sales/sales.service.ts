@@ -1003,15 +1003,20 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
         let remainingRefund = cashRefund;
         for (const alloc of linkedAllocs) {
           if (remainingRefund.lessThanOrEqualTo(0)) break;
-          if (alloc.allocCount !== 1 || dec(alloc.paymentAmount).greaterThan(dec(alloc.allocatedAmount))) {
-            continue;
-          }
           const allocAmt = dec(alloc.allocatedAmount);
-          const deduct = remainingRefund.greaterThan(allocAmt) ? allocAmt : remainingRefund;
+          const paymentAmt = dec(alloc.paymentAmount);
+          const minAmt = remainingRefund.lessThan(allocAmt) ? remainingRefund : allocAmt;
+          const deduct = minAmt.lessThan(paymentAmt) ? minAmt : paymentAmt;
+          if (deduct.lessThanOrEqualTo(0)) continue;
+
           const nextAllocAmt = allocAmt.minus(deduct);
+          const nextPaymentAmt = paymentAmt.minus(deduct);
           remainingRefund = remainingRefund.minus(deduct);
 
-          if (nextAllocAmt.lessThanOrEqualTo(0)) {
+          if (nextPaymentAmt.lessThanOrEqualTo(0)) {
+            await tx
+              .delete(customerPaymentAllocations)
+              .where(eq(customerPaymentAllocations.id, alloc.allocationId));
             await tx
               .update(customerPayments)
               .set({
@@ -1024,12 +1029,18 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
           } else {
             await tx
               .update(customerPayments)
-              .set({ amount: toMoneyString(nextAllocAmt) })
+              .set({ amount: toMoneyString(nextPaymentAmt) })
               .where(eq(customerPayments.id, alloc.paymentId));
-            await tx
-              .update(customerPaymentAllocations)
-              .set({ allocatedAmount: toMoneyString(nextAllocAmt) })
-              .where(eq(customerPaymentAllocations.id, alloc.allocationId));
+            if (nextAllocAmt.lessThanOrEqualTo(0)) {
+              await tx
+                .delete(customerPaymentAllocations)
+                .where(eq(customerPaymentAllocations.id, alloc.allocationId));
+            } else {
+              await tx
+                .update(customerPaymentAllocations)
+                .set({ allocatedAmount: toMoneyString(nextAllocAmt) })
+                .where(eq(customerPaymentAllocations.id, alloc.allocationId));
+            }
           }
         }
       }

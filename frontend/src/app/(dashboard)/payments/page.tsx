@@ -62,14 +62,25 @@ export default function PaymentsPage() {
   const canAttachPurchase = hasPermission("purchases:update");
   const canVoidSaleReceipt = hasPermission("sales:void");
 
+  const [supplierFilterSearch, setSupplierFilterSearch] = useState("");
+  const [customerFilterSearch, setCustomerFilterSearch] = useState("");
+
   const suppliersQuery = useQuery({
-    queryKey: ["suppliers", "payments-filter"],
-    queryFn: () => suppliersService.list({ limit: 100 }),
+    queryKey: ["suppliers", "payments-filter", supplierFilterSearch],
+    queryFn: () =>
+      suppliersService.list({
+        limit: 100,
+        search: supplierFilterSearch || undefined,
+      }),
   });
 
   const customersQuery = useQuery({
-    queryKey: ["customers", "payments-filter"],
-    queryFn: () => customersService.list({ limit: 100 }),
+    queryKey: ["customers", "payments-filter", customerFilterSearch],
+    queryFn: () =>
+      customersService.list({
+        limit: 100,
+        search: customerFilterSearch || undefined,
+      }),
   });
 
   const supplierPaymentsQuery = useQuery({
@@ -348,6 +359,7 @@ export default function PaymentsPage() {
                 <SearchableSelect
                   options={supplierOptions}
                   value={supplierId}
+                  onSearchChange={setSupplierFilterSearch}
                   onChange={(val) => {
                     setSupplierId(val);
                     setSupPage(1);
@@ -456,6 +468,7 @@ export default function PaymentsPage() {
                 <SearchableSelect
                   options={customerOptions}
                   value={customerId}
+                  onSearchChange={setCustomerFilterSearch}
                   onChange={(val) => {
                     setCustomerId(val);
                     setCustPage(1);
