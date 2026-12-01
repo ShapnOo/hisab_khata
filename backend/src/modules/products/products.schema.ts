@@ -24,6 +24,7 @@ export const listProductsQuerySchema = paginationQuerySchema
     search: z.string().trim().max(120).optional(),
     categoryId: z.string().uuid().optional(),
     subcategoryId: z.string().uuid().optional(),
+    brandId: z.string().uuid().optional(),
     lowStockOnly: z
       .enum(["true", "false"])
       .transform((v) => v === "true")
@@ -38,10 +39,10 @@ export const listProductsQuerySchema = paginationQuerySchema
 export const createProductSchema = z
   .object({
     name: z.string().trim().min(1, "Product name is required").max(160),
-    sku: z.string().trim().max(64).optional().nullable(),
-    barcode: z.string().trim().max(80).optional().nullable(),
+    nameBn: z.string().trim().max(180).optional().nullable(),
     categoryId: z.string().uuid().optional().nullable(),
     subcategoryId: z.string().uuid().optional().nullable(),
+    brandId: z.string().uuid().optional().nullable(),
     description: z.string().trim().max(1000).optional().nullable(),
     unitLabel: z.string().trim().min(1).max(24).optional().default("pc"),
     suggestedSinglePrice: nonNegPrice,
@@ -55,10 +56,10 @@ export const createProductSchema = z
 export const updateProductSchema = z
   .object({
     name: z.string().trim().min(1).max(160).optional(),
-    sku: z.string().trim().min(1).max(64).optional(),
-    barcode: z.string().trim().max(80).optional().nullable(),
+    nameBn: z.string().trim().max(180).optional().nullable(),
     categoryId: z.string().uuid().optional().nullable(),
     subcategoryId: z.string().uuid().optional().nullable(),
+    brandId: z.string().uuid().optional().nullable(),
     description: z.string().trim().max(1000).optional().nullable(),
     unitLabel: z.string().trim().min(1).max(24).optional(),
     suggestedSinglePrice: nonNegPrice.optional(),

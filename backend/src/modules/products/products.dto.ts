@@ -4,9 +4,12 @@ export interface ProductRowWithCategory {
   categoryName: string | null;
   subcategoryId: string | null;
   subcategoryName: string | null;
+  brandId: string | null;
+  brandName: string | null;
   sku: string;
   barcode: string | null;
   name: string;
+  nameBn: string | null;
   description: string | null;
   unitLabel: string;
   suggestedSinglePrice: string;
@@ -31,9 +34,12 @@ export function toProductDto(row: ProductRowWithCategory, canViewCost: boolean) 
     categoryName: row.categoryName,
     subcategoryId: row.subcategoryId,
     subcategoryName: row.subcategoryName,
+    brandId: row.brandId,
+    brandName: row.brandName,
     sku: row.sku,
     barcode: row.barcode,
     name: row.name,
+    nameBn: row.nameBn,
     description: row.description,
     unitLabel: row.unitLabel,
     suggestedSinglePrice: row.suggestedSinglePrice,

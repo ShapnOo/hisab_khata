@@ -16,6 +16,7 @@ import {
 } from "./middleware/securityHeaders.js";
 import { auditLogsRouter } from "./modules/audit-logs/audit.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
+import { brandsRouter } from "./modules/brands/brands.routes.js";
 import { categoriesRouter } from "./modules/categories/categories.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { productsRouter } from "./modules/products/products.routes.js";
@@ -46,6 +47,7 @@ export function createApp() {
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/users", usersRouter);
   app.use("/api/v1/roles", rolesRouter);
+  app.use("/api/v1/brands", brandsRouter);
   app.use("/api/v1/categories", categoriesRouter);
   app.use("/api/v1/products", productsRouter);
   app.use("/api/v1/suppliers", suppliersRouter);
