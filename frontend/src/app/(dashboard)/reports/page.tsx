@@ -10,19 +10,13 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  DatePicker,
-  KpiStatGrid,
-  type KpiStatItem,
-  PageHeader,
-  Select,
-} from "@/components/shared";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Select } from "@/components/ui/FormField";
+import { DatePicker } from "@/components/shared/DatePicker";
+import { KpiStatGrid, type KpiStatItem } from "@/components/shared/KpiStatGrid";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
@@ -71,30 +65,38 @@ export default function ReportsPage() {
         {
           label: "Total Revenue",
           value: formatCurrency(summary.totalRevenue),
-          helper: `Discount: ${formatCurrency(summary.totalDiscount)}`,
+          delta: `Disc ${formatCurrency(summary.totalDiscount)}`,
+          up: true,
+          subText: "Completed invoices",
           icon: DollarSign,
-          tone: "primary",
+          tint: "primary",
         },
         {
           label: "Gross Profit",
           value: formatCurrency(summary.grossProfit),
-          helper: `Margin: ${summary.grossMarginPct.toFixed(1)}% • COGS ${formatCurrency(summary.totalCostOfGoods)}`,
+          delta: `${summary.grossMarginPct.toFixed(1)}% margin`,
+          up: Number(summary.grossProfit) >= 0,
+          subText: `COGS ${formatCurrency(summary.totalCostOfGoods)}`,
           icon: TrendingUp,
-          tone: Number(summary.grossProfit) >= 0 ? "success" : "destructive",
+          tint: Number(summary.grossProfit) >= 0 ? "success" : "rose",
         },
         {
           label: "Single vs. Wholesale",
           value: `${summary.singleCount} / ${summary.bulkCount}`,
-          helper: `${formatCurrency(summary.singleRevenue)} / ${formatCurrency(summary.bulkRevenue)}`,
+          delta: "Invoices",
+          up: true,
+          subText: `${formatCurrency(summary.singleRevenue)} / ${formatCurrency(summary.bulkRevenue)}`,
           icon: BarChart3,
-          tone: "info",
+          tint: "info",
         },
         {
           label: "Price Overrides",
           value: String(summary.belowSuggestedCount),
-          helper: `${summary.belowCostCount} sold below weighted cost`,
+          delta: `${summary.belowCostCount} below cost`,
+          up: summary.belowCostCount === 0,
+          subText: "Sold below suggested rate",
           icon: AlertTriangle,
-          tone: summary.belowCostCount > 0 ? "destructive" : "warning",
+          tint: summary.belowCostCount > 0 ? "rose" : "warning",
         },
       ]
     : [];
@@ -148,7 +150,7 @@ export default function ReportsPage() {
         </Card>
       ) : (
         <>
-          <KpiStatGrid items={kpiItems} columns={4} />
+          <KpiStatGrid items={kpiItems} />
 
           {/* Manual Price Variance Audit */}
           <Card>

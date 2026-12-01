@@ -12,6 +12,8 @@ import {
   products,
   purchaseItems,
   purchases,
+  saleItems,
+  sales,
   stockMovements,
   supplierPaymentAllocations,
   supplierPayments,
@@ -568,8 +570,7 @@ export async function seedDemoBusinessData(): Promise<void> {
 
   if (existingBakiDemo.length > 0) {
     logger.info("Customer & Baki demo data already seeded (RCP-DEMO-3001 exists); skipping");
-    return;
-  }
+  } else {
 
   const findOrCreateDemoCustomer = async (seed: {
     name: string;
@@ -641,6 +642,192 @@ export async function seedDemoBusinessData(): Promise<void> {
   });
 
   logger.info("Seeded realistic demo customers and Baki collection receipt");
+  }
+
+  // 7. Demo Sales (Idempotent)
+  const existingSales = await db
+    .select({ id: sales.id })
+    .from(sales)
+    .where(eq(sales.invoiceNo, "INV-DEMO-4001"))
+    .limit(1);
+
+  if (existingSales.length === 0) {
+    const [walkIn] = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.isWalkIn, true))
+      .limit(1);
+    const [wholesaleCust] = await db
+      .select({ id: customers.id, currentDue: customers.currentDue })
+      .from(customers)
+      .where(eq(customers.name, "Bhai Bhai Mobile House"))
+      .limit(1);
+    const [prodAdapter] = await db
+      .select()
+      .from(products)
+      .where(eq(products.sku, "HK-100101"))
+      .limit(1);
+    const [prodCable] = await db
+      .select()
+      .from(products)
+      .where(eq(products.sku, "HK-100102"))
+      .limit(1);
+
+    if (walkIn && prodAdapter && prodCable) {
+      await db.transaction(async (tx) => {
+        // Sale 1: Single Cash (Walk-in)
+        const s1Total = dec(prodAdapter.suggestedSinglePrice).mul(2).plus(dec(prodCable.suggestedSinglePrice));
+        const [s1] = await tx
+          .insert(sales)
+          .values({
+            invoiceNo: "INV-DEMO-4001",
+            customerId: walkIn.id,
+            defaultSaleMode: "SINGLE",
+            subtotalAmount: toMoneyString(s1Total),
+            discountAmount: "0.00",
+            totalAmount: toMoneyString(s1Total),
+            paidAmount: toMoneyString(s1Total),
+            dueAmount: "0.00",
+            paymentStatus: "PAID",
+            status: "COMPLETED",
+            notes: "Demo walk-in single retail sale",
+            createdBy: actorId,
+          })
+          .returning({ id: sales.id });
+
+        await tx.insert(saleItems).values([
+          {
+            saleId: s1!.id,
+            productId: prodAdapter.id,
+            saleMode: "SINGLE",
+            qty: "2.000",
+            suggestedPriceSnapshot: prodAdapter.suggestedSinglePrice,
+            unitPrice: prodAdapter.suggestedSinglePrice,
+            lineTotal: toMoneyString(dec(prodAdapter.suggestedSinglePrice).mul(2)),
+            unitCostSnapshot: prodAdapter.weightedAvgCost,
+            isBelowSuggested: false,
+            isBelowCost: false,
+          },
+          {
+            saleId: s1!.id,
+            productId: prodCable.id,
+            saleMode: "SINGLE",
+            qty: "1.000",
+            suggestedPriceSnapshot: prodCable.suggestedSinglePrice,
+            unitPrice: prodCable.suggestedSinglePrice,
+            lineTotal: toMoneyString(prodCable.suggestedSinglePrice),
+            unitCostSnapshot: prodCable.weightedAvgCost,
+            isBelowSuggested: false,
+            isBelowCost: false,
+          },
+        ]);
+
+        const nextAdapterStock = dec(prodAdapter.currentStock).minus(2);
+        const nextCableStock = dec(prodCable.currentStock).minus(1);
+
+        await tx
+          .update(products)
+          .set({ currentStock: toQtyString(nextAdapterStock), updatedAt: new Date() })
+          .where(eq(products.id, prodAdapter.id));
+        await tx
+          .update(products)
+          .set({ currentStock: toQtyString(nextCableStock), updatedAt: new Date() })
+          .where(eq(products.id, prodCable.id));
+
+        await tx.insert(stockMovements).values([
+          {
+            productId: prodAdapter.id,
+            movementType: "SALE_OUT",
+            qtyDelta: "-2.000",
+            balanceAfter: toQtyString(nextAdapterStock),
+            unitCost: prodAdapter.weightedAvgCost,
+            referenceType: "SALE",
+            referenceId: s1!.id,
+            notes: "Demo sale INV-DEMO-4001",
+            createdBy: actorId,
+          },
+          {
+            productId: prodCable.id,
+            movementType: "SALE_OUT",
+            qtyDelta: "-1.000",
+            balanceAfter: toQtyString(nextCableStock),
+            unitCost: prodCable.weightedAvgCost,
+            referenceType: "SALE",
+            referenceId: s1!.id,
+            notes: "Demo sale INV-DEMO-4001",
+            createdBy: actorId,
+          },
+        ]);
+
+        // Sale 2: Wholesale Partial Baki with manual price override
+        if (wholesaleCust) {
+          const overrideRate = dec(prodCable.suggestedBulkPrice).minus(20);
+          const s2Total = overrideRate.mul(5);
+          const s2Paid = dec(1000);
+          const s2Due = s2Total.minus(s2Paid);
+
+          const [s2] = await tx
+            .insert(sales)
+            .values({
+              invoiceNo: "INV-DEMO-4002",
+              customerId: wholesaleCust.id,
+              defaultSaleMode: "BULK",
+              subtotalAmount: toMoneyString(s2Total),
+              discountAmount: "0.00",
+              totalAmount: toMoneyString(s2Total),
+              paidAmount: toMoneyString(s2Paid),
+              dueAmount: toMoneyString(s2Due),
+              paymentStatus: "PARTIAL",
+              status: "COMPLETED",
+              notes: "Demo wholesale bulk invoice with manual price adjustment",
+              createdBy: actorId,
+            })
+            .returning({ id: sales.id });
+
+          await tx.insert(saleItems).values({
+            saleId: s2!.id,
+            productId: prodCable.id,
+            saleMode: "BULK",
+            qty: "5.000",
+            suggestedPriceSnapshot: prodCable.suggestedBulkPrice,
+            unitPrice: toMoneyString(overrideRate),
+            lineTotal: toMoneyString(s2Total),
+            unitCostSnapshot: prodCable.weightedAvgCost,
+            isBelowSuggested: true,
+            isBelowCost: overrideRate.lt(dec(prodCable.weightedAvgCost)),
+          });
+
+          const nextCableStock2 = nextCableStock.minus(5);
+          await tx
+            .update(products)
+            .set({ currentStock: toQtyString(nextCableStock2), updatedAt: new Date() })
+            .where(eq(products.id, prodCable.id));
+
+          await tx.insert(stockMovements).values({
+            productId: prodCable.id,
+            movementType: "SALE_OUT",
+            qtyDelta: "-5.000",
+            balanceAfter: toQtyString(nextCableStock2),
+            unitCost: prodCable.weightedAvgCost,
+            referenceType: "SALE",
+            referenceId: s2!.id,
+            notes: "Demo sale INV-DEMO-4002",
+            createdBy: actorId,
+          });
+
+          await tx
+            .update(customers)
+            .set({
+              currentDue: toMoneyString(dec(wholesaleCust.currentDue).plus(s2Due)),
+              updatedAt: new Date(),
+            })
+            .where(eq(customers.id, wholesaleCust.id));
+        }
+      });
+
+      logger.info("Seeded realistic demo sales invoices (INV-DEMO-4001, INV-DEMO-4002)");
+    }
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]!).href) {

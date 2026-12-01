@@ -2,19 +2,11 @@
 
 import React from "react";
 import { RotateCcw, Trash2, UserPlus, AlertTriangle } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  FieldWrapper,
-  Input,
-  SearchableSelect,
-  Select,
-  Textarea,
-} from "@/components/shared";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
+import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { formatCurrency } from "@/lib/utils";
 import type { CustomerRecord, PaymentMethod, SaleMode } from "@/types/api";
 
@@ -306,7 +298,11 @@ export function PosCheckoutCard({
               <span className="text-muted-foreground">
                 Limit:{" "}
                 <span className="font-semibold text-foreground">
-                  {isWalkIn ? "Cash Only" : formatCurrency(selectedCustomer.creditLimit)}
+                  {isWalkIn
+                    ? "Cash Only"
+                    : selectedCustomer.creditLimit !== null
+                      ? formatCurrency(selectedCustomer.creditLimit)
+                      : "Unlimited"}
                 </span>
               </span>
             </div>

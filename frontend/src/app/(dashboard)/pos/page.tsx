@@ -3,14 +3,11 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Barcode, Plus, Search, ShoppingBag } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  Input,
-  PageHeader,
-} from "@/components/shared";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent } from "@/components/ui/Card";
+import { Input } from "@/components/ui/FormField";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { CustomerFormModal } from "@/features/customers/CustomerModals";
 import { PosCartTable, PosCheckoutCard, type PosCartRow } from "@/features/sales/PosParts";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
@@ -89,8 +86,8 @@ export default function PosPage() {
   const addProductToCart = (product: ProductRecord, mode: SaleMode = defaultMode) => {
     const stock = Number(product.currentStock);
     if (stock <= 0) return;
-    const singlePrice = Number(product.singleSalePrice);
-    const bulkPrice = Number(product.bulkSalePrice);
+    const singlePrice = Number(product.suggestedSinglePrice);
+    const bulkPrice = Number(product.suggestedBulkPrice);
     const suggested = mode === "BULK" ? bulkPrice : singlePrice;
 
     setCart((prev) => {
@@ -111,7 +108,8 @@ export default function PosPage() {
           currentStock: stock,
           singleSalePrice: singlePrice,
           bulkSalePrice: bulkPrice,
-          costPrice: product.costPrice !== undefined ? Number(product.costPrice) : null,
+          costPrice:
+            product.weightedAvgCost !== undefined ? Number(product.weightedAvgCost) : null,
           saleMode: mode,
           qty: 1,
           unitPrice: suggested,
@@ -258,7 +256,7 @@ export default function PosPage() {
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && products.length === 1) {
+                      if (e.key === "Enter" && products[0] && products.length === 1) {
                         e.preventDefault();
                         addProductToCart(products[0]);
                         setProductSearch("");
@@ -283,8 +281,8 @@ export default function PosPage() {
                       const outOfStock = stock <= 0;
                       const suggested =
                         defaultMode === "BULK"
-                          ? product.bulkSalePrice
-                          : product.singleSalePrice;
+                          ? product.suggestedBulkPrice
+                          : product.suggestedSinglePrice;
 
                       return (
                         <button

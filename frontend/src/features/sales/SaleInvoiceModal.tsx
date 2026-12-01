@@ -3,13 +3,11 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Printer, ReceiptText } from "lucide-react";
-import {
-  Badge,
-  BrandLogo,
-  Button,
-  Input,
-  NativeModal,
-} from "@/components/shared";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/FormField";
+import { BrandLogo } from "@/components/shared/BrandLogo";
+import { NativeModal } from "@/components/shared/NativeModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";

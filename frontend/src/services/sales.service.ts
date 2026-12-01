@@ -47,9 +47,7 @@ export const salesService = {
     const res = await apiRequest<SaleDetail>("/api/v1/sales", {
       method: "POST",
       body: payload,
-      headers: {
-        "Idempotency-Key": idempotencyKey,
-      },
+      idempotencyKey,
     });
     return res.data;
   },
