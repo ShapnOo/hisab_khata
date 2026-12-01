@@ -13,6 +13,7 @@ let categoriesTable: (typeof import("../../src/db/schema/index.js"))["categories
 let suppliersTable: (typeof import("../../src/db/schema/index.js"))["suppliers"];
 let supplierPaymentsTable: (typeof import("../../src/db/schema/index.js"))["supplierPayments"];
 let purchasesTable: (typeof import("../../src/db/schema/index.js"))["purchases"];
+let purchaseReturnsTable: (typeof import("../../src/db/schema/index.js"))["purchaseReturns"];
 let customersTable: (typeof import("../../src/db/schema/index.js"))["customers"];
 let customerPaymentsTable: (typeof import("../../src/db/schema/index.js"))["customerPayments"];
 let salesTable: (typeof import("../../src/db/schema/index.js"))["sales"];
@@ -52,6 +53,7 @@ describe("Audit Remediation Integration Tests", () => {
     suppliersTable = schemaMod.suppliers;
     supplierPaymentsTable = schemaMod.supplierPayments;
     purchasesTable = schemaMod.purchases;
+    purchaseReturnsTable = schemaMod.purchaseReturns;
     customersTable = schemaMod.customers;
     customerPaymentsTable = schemaMod.customerPayments;
     salesTable = schemaMod.sales;
@@ -78,6 +80,9 @@ describe("Audit Remediation Integration Tests", () => {
           .where(inArray(supplierPaymentsTable.supplierId, createdSupplierIds));
       }
       if (createdPurchaseIds.length > 0) {
+        await db
+          .delete(purchaseReturnsTable)
+          .where(inArray(purchaseReturnsTable.purchaseId, createdPurchaseIds));
         await db.delete(purchasesTable).where(inArray(purchasesTable.id, createdPurchaseIds));
       }
       if (createdProductIds.length > 0) {
@@ -303,5 +308,38 @@ describe("Audit Remediation Integration Tests", () => {
       });
     expect(ownerFullReturn2.status).toBe(200);
     expect(ownerFullReturn2.body.data.status).toBe("VOIDED");
+
+    // 6. Supplier Stock Return (partial return 2 of 5 units on p2 -> stock 5->3, total 600->360)
+    const p2Id = p2Res.body.data.id as string;
+    const p2ItemId = p2Res.body.data.items[0].id as string;
+    const purRetKey = crypto.randomUUID();
+    const purRetRes1 = await request(app)
+      .post(`/api/v1/purchases/${p2Id}/return`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", purRetKey)
+      .send({
+        reason: "Damaged units returned to supplier",
+        items: [{ purchaseItemId: p2ItemId, returnQty: 2 }],
+      });
+    expect(purRetRes1.status).toBe(200);
+    expect(purRetRes1.body.data.totalAmount).toBe("360.00");
+    expect(purRetRes1.body.data.returns.length).toBe(1);
+
+    const [prodAfterPurRet] = await db
+      .select({ currentStock: productsTable.currentStock })
+      .from(productsTable)
+      .where(eq(productsTable.id, productId));
+    expect(Number(prodAfterPurRet?.currentStock)).toBe(3);
+
+    const purRetRes2 = await request(app)
+      .post(`/api/v1/purchases/${p2Id}/return`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", purRetKey)
+      .send({
+        reason: "Damaged units returned to supplier",
+        items: [{ purchaseItemId: p2ItemId, returnQty: 2 }],
+      });
+    expect(purRetRes2.status).toBe(200);
+    expect(purRetRes2.body.data.totalAmount).toBe("360.00");
   });
 });

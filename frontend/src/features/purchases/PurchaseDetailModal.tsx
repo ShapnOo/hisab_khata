@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Paperclip,
   Receipt,
+  RotateCcw,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { purchasesService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { PurchaseAttachmentMeta, PurchaseDetail } from "@/types/api";
+import { PurchaseReturnModal } from "./PurchaseReturnModal";
 
 export interface PurchaseDetailModalProps {
   purchaseId: string | null;
@@ -57,6 +59,7 @@ export function PurchaseDetailModal({
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
+  const [returnOpen, setReturnOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["purchase-detail", purchaseId],
@@ -417,24 +420,34 @@ export function PurchaseDetailModal({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
-              {canVoid && detail.status === "COMPLETED" ? (
-                hasPaymentsAttached ? (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                    To void this receive, void its linked payment voucher(s) first.
-                  </p>
-                ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {canAttach && detail.status === "COMPLETED" && (
                   <Button
-                    variant="destructiveSoft"
+                    variant="outline"
                     size="sm"
-                    onClick={() => setVoidDialogOpen(true)}
+                    onClick={() => setReturnOpen(true)}
                   >
-                    <Ban className="size-3.5" />
-                    Void Stock-In Receive
+                    <RotateCcw className="size-3.5" />
+                    Return Stock
                   </Button>
-                )
-              ) : (
-                <span />
-              )}
+                )}
+                {canVoid && detail.status === "COMPLETED" && (
+                  hasPaymentsAttached ? (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                      To void this receive, void its linked payment voucher(s) first.
+                    </p>
+                  ) : (
+                    <Button
+                      variant="destructiveSoft"
+                      size="sm"
+                      onClick={() => setVoidDialogOpen(true)}
+                    >
+                      <Ban className="size-3.5" />
+                      Void Stock-In Receive
+                    </Button>
+                  )
+                )}
+              </div>
 
               <Button variant="outline" size="sm" onClick={onClose}>
                 Close
@@ -487,6 +500,17 @@ export function PurchaseDetailModal({
             </div>
           </form>
         </NativeModal>
+      )}
+
+      {returnOpen && detail && (
+        <PurchaseReturnModal
+          open={returnOpen}
+          initialPurchaseId={detail.id}
+          onClose={() => setReturnOpen(false)}
+          onReturned={() => {
+            void detailQuery.refetch();
+          }}
+        />
       )}
     </>
   );
