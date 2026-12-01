@@ -1,9 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowRight,
+  BarChart3,
   FileSearch,
   Layers,
   Package,
@@ -13,78 +16,93 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { KpiStatGrid, type KpiStatItem } from "@/components/shared/KpiStatGrid";
+import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
-
-const overviewKpis: KpiStatItem[] = [
-  {
-    label: "Today Single Sales",
-    value: "৳0.00",
-    delta: "Slice 5",
-    up: true,
-    icon: ShoppingBag,
-    tint: "primary",
-    subText: "Retail piece billing",
-    sparkSeed: 2,
-  },
-  {
-    label: "Today Bulk Sales",
-    value: "৳0.00",
-    delta: "Slice 5",
-    up: true,
-    icon: Layers,
-    tint: "info",
-    subText: "Wholesale piece billing",
-    sparkSeed: 5,
-  },
-  {
-    label: "Total Stock Value",
-    value: "৳0.00",
-    delta: "Live in /products",
-    up: true,
-    icon: Package,
-    tint: "violet",
-    subText: "KPI rollup in Slice 5",
-    sparkSeed: 4,
-  },
-  {
-    label: "Customer Baki (Due)",
-    value: "৳0.00",
-    delta: "Live in /customers",
-    up: false,
-    icon: Wallet,
-    tint: "warning",
-    subText: "KPI rollup in Slice 5",
-    sparkSeed: 3,
-  },
-  {
-    label: "Supplier Payables",
-    value: "৳0.00",
-    delta: "Live in /suppliers",
-    up: false,
-    icon: Receipt,
-    tint: "rose",
-    subText: "KPI rollup in Slice 5",
-    sparkSeed: 6,
-  },
-  {
-    label: "Security Status",
-    value: "Active",
-    delta: "RBAC",
-    up: true,
-    icon: ShieldCheck,
-    tint: "success",
-    subText: "Argon2id + Token Rotation",
-    sparkSeed: 8,
-  },
-];
+import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { reportsService } from "@/services";
 
 export default function DashboardPage() {
   const { user, hasPermission } = useAuth();
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+
+  const { data: dashboard, isLoading } = useQuery({
+    queryKey: ["dashboard-summary"],
+    queryFn: () => reportsService.getDashboard(),
+    enabled: hasPermission("reports:dashboard"),
+  });
+
+  const overviewKpis: KpiStatItem[] = [
+    {
+      label: "Today Single Sales",
+      value: isLoading ? "..." : formatCurrency(dashboard?.todaySingleSales ?? 0),
+      delta: `${dashboard?.todaySingleCount ?? 0} invoices`,
+      up: true,
+      icon: ShoppingBag,
+      tint: "primary",
+      subText: "Retail piece billing",
+      sparkSeed: 2,
+    },
+    {
+      label: "Today Bulk Sales",
+      value: isLoading ? "..." : formatCurrency(dashboard?.todayBulkSales ?? 0),
+      delta: `${dashboard?.todayBulkCount ?? 0} invoices`,
+      up: true,
+      icon: Layers,
+      tint: "info",
+      subText: "Wholesale piece billing",
+      sparkSeed: 5,
+    },
+    {
+      label: "Total Stock Value",
+      value: isLoading
+        ? "..."
+        : dashboard?.totalStockValue !== null && dashboard?.totalStockValue !== undefined
+          ? formatCurrency(dashboard.totalStockValue)
+          : `${dashboard?.totalProducts ?? 0} SKUs`,
+      delta: `${dashboard?.lowStockCount ?? 0} low stock`,
+      up: (dashboard?.lowStockCount ?? 0) === 0,
+      icon: Package,
+      tint: "violet",
+      subText: `${dashboard?.totalProducts ?? 0} active products`,
+      sparkSeed: 4,
+    },
+    {
+      label: "Customer Baki (Due)",
+      value: isLoading ? "..." : formatCurrency(dashboard?.customerBakiTotal ?? 0),
+      delta: `Collected today ${formatCurrency(dashboard?.todayBakiCollected ?? 0)}`,
+      up: true,
+      icon: Wallet,
+      tint: "warning",
+      subText: "Open customer receivables",
+      sparkSeed: 3,
+    },
+    {
+      label: "Supplier Payables",
+      value: isLoading ? "..." : formatCurrency(dashboard?.supplierPayableTotal ?? 0),
+      delta: `Paid today ${formatCurrency(dashboard?.todaySupplierPaid ?? 0)}`,
+      up: false,
+      icon: Receipt,
+      tint: "rose",
+      subText: "Open stock-in payables",
+      sparkSeed: 6,
+    },
+    {
+      label: "Security Status",
+      value: "Active",
+      delta: "RBAC",
+      up: true,
+      icon: ShieldCheck,
+      tint: "success",
+      subText: "Argon2id + Token Rotation",
+      sparkSeed: 8,
+    },
+  ];
 
   return (
     <div className="space-y-4 lg:space-y-5">
-      {/* CriptonHRIS-style Top Context Strip */}
+      {/* Top Context Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/60 rounded-2xl p-3 px-4 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -92,7 +110,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <div className="text-xs font-extrabold text-foreground">
-              Slices 1–4 Active: RBAC, Catalog, Stock-In, Suppliers &amp; Customer Baki
+              Hisab Khata Live Workspace — Inventory, Dual-Mode POS, Baki &amp; Profit Analytics
             </div>
             <div className="text-[11px] text-muted-foreground font-medium">
               Signed in as <span className="font-bold text-foreground">{user?.name}</span> (
@@ -101,20 +119,38 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPermission("sales:create") && (
+            <Link
+              href="/pos"
+              className="h-8 px-3.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center gap-1.5 hover:bg-primary/90 transition-colors"
+            >
+              <ShoppingBag className="size-3.5" />
+              Quick POS Sale
+            </Link>
+          )}
+          {hasPermission("reports:view_profit") && (
+            <Link
+              href="/reports"
+              className="h-8 px-3.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs flex items-center gap-1.5 transition-colors"
+            >
+              <BarChart3 className="size-3.5" />
+              Profit Report
+            </Link>
+          )}
           {hasPermission("users:read") && (
             <Link
               href="/admin/users"
-              className="h-8 px-3.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center gap-1.5 hover:bg-primary/90 transition-colors"
+              className="h-8 px-3.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs flex items-center gap-1.5 transition-colors"
             >
               <Users className="size-3.5" />
-              Manage Users &amp; Roles
+              Users
             </Link>
           )}
           {hasPermission("audit:read") && (
             <Link
               href="/admin/audit-logs"
-              className="h-8 px-3.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs flex items-center gap-1.5 transition-colors"
             >
               <FileSearch className="size-3.5" />
               Audit Logs
@@ -123,151 +159,165 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* 6-Column Tinted KPI Cards (CriptonHRIS Style) */}
+      {/* 6-Column Live KPI Cards */}
       <KpiStatGrid items={overviewKpis} />
 
-      {/* Page-by-Page Rollout Status & Live Actions */}
+      {/* Live Operations Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Recent Sales */}
         <div className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold tracking-tight text-foreground">
-              Live Modules (Ready Now)
+              Recent Sales Invoices
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-success/15 text-success text-[10px] font-bold">
-              Slices 1–4 Complete
-            </span>
+            {hasPermission("sales:read") && (
+              <Link
+                href="/sales"
+                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+              >
+                View all <ArrowRight className="size-3.5" />
+              </Link>
+            )}
           </div>
-          <div className="space-y-2">
-            {hasPermission("customers:read") && (
-              <Link
-                href="/customers"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Customers &amp; Baki Khata Collections
+
+          {!dashboard?.recentSales?.length ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">
+              No sales invoices recorded yet. Create one from Quick POS Sale.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/60 rounded-xl border border-border/70">
+              {dashboard.recentSales.map((sale) => (
+                <button
+                  key={sale.id}
+                  type="button"
+                  onClick={() => setSelectedSaleId(sale.id)}
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-muted/40 transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-primary">
+                        {sale.invoiceNo}
+                      </span>
+                      <Badge variant={sale.defaultSaleMode === "BULK" ? "info" : "neutral"}>
+                        {sale.defaultSaleMode === "BULK" ? "Wholesale" : "Single"}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {sale.customerName} • {formatDateTime(sale.createdAt)}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Manage buyer credit limits, opening Baki dues &amp; collection receipts
+                  <div className="text-right">
+                    <div className="font-mono text-xs font-bold text-foreground">
+                      {formatCurrency(sale.totalAmount)}
+                    </div>
+                    <div
+                      className={`text-[11px] font-medium ${
+                        Number(sale.dueAmount) > 0 ? "text-destructive" : "text-success"
+                      }`}
+                    >
+                      {Number(sale.dueAmount) > 0
+                        ? `Due ${formatCurrency(sale.dueAmount)}`
+                        : "Paid"}
+                    </div>
                   </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            {hasPermission("purchases:create") && (
-              <Link
-                href="/purchases/new"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    New Multi-Item Stock-In Receive
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Stock in multiple products at once with challan attachments &amp; supplier payment
-                  </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            {hasPermission("suppliers:read") && (
-              <Link
-                href="/suppliers"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Suppliers &amp; Multi-Receive Payments
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Track supplier payables and settle multiple receives in one voucher
-                  </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            {hasPermission("products:read") && (
-              <Link
-                href="/products"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Product Catalog &amp; Suggested Rates
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Piece-based catalog with Single &amp; Wholesale suggested prices + stock history
-                  </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            {hasPermission("users:read") && (
-              <Link
-                href="/admin/users"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Multi-User Accounts &amp; RBAC Matrix
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Create Manager &amp; Staff accounts, toggle status, and assign granular overrides
-                  </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            {hasPermission("audit:read") && (
-              <Link
-                href="/admin/audit-logs"
-                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-              >
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Immutable Security Audit Logs
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Inspect logins, lockouts, token reuse alerts, and permission changes
-                  </div>
-                </div>
-                <ArrowRight className="size-4 text-primary shrink-0" />
-              </Link>
-            )}
-            <Link
-              href="/profile"
-              className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
-            >
-              <div>
-                <div className="text-xs font-bold text-foreground">My Profile &amp; Password</div>
-                <div className="text-[11px] text-muted-foreground">
-                  Review your resolved permissions and rotate your password securely
-                </div>
-              </div>
-              <ArrowRight className="size-4 text-primary shrink-0" />
-            </Link>
-          </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold tracking-tight text-foreground">
-              Upcoming Page Slices (Backend + Frontend Together)
-            </h2>
-            <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold">
-              PostgreSQL Ready
-            </span>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl border border-border/60 bg-muted/25">
-              <div className="font-bold text-foreground">Slice 5 · Dual-Mode POS &amp; Reports</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">
-                Single vs. Wholesale billing with manual unit price input, invoice print, profit variance &amp; live dashboard KPIs
+        {/* Low Stock Alerts & Quick Shortcuts */}
+        <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold tracking-tight text-foreground">
+                <AlertTriangle className="size-4 text-warning" />
+                Low Stock Alerts ({dashboard?.lowStockCount ?? 0})
+              </h2>
+              {hasPermission("purchases:create") && (
+                <Link
+                  href="/purchases/new"
+                  className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+                >
+                  Stock In <ArrowRight className="size-3.5" />
+                </Link>
+              )}
+            </div>
+
+            {!dashboard?.lowStockProducts?.length ? (
+              <div className="py-4 text-center text-xs text-muted-foreground">
+                All active products are above their reorder threshold.
               </div>
+            ) : (
+              <div className="divide-y divide-border/60 rounded-xl border border-border/70">
+                {dashboard.lowStockProducts.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between px-3.5 py-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-foreground">{p.name}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{p.sku}</div>
+                    </div>
+                    <Badge variant="warning">
+                      {Number(p.currentStock)} / {Number(p.reorderLevel)} {p.unitLabel}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-2">
+            <h2 className="text-sm font-extrabold tracking-tight text-foreground">
+              Quick Workflows
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {hasPermission("sales:create") && (
+                <Link
+                  href="/pos"
+                  className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all text-xs font-bold"
+                >
+                  <span>New POS Sale</span>
+                  <ArrowRight className="size-3.5 text-primary" />
+                </Link>
+              )}
+              {hasPermission("purchases:create") && (
+                <Link
+                  href="/purchases/new"
+                  className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all text-xs font-bold"
+                >
+                  <span>Multi-Item Stock-In</span>
+                  <ArrowRight className="size-3.5 text-primary" />
+                </Link>
+              )}
+              {hasPermission("payments:read") && (
+                <Link
+                  href="/payments"
+                  className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all text-xs font-bold"
+                >
+                  <span>Baki &amp; Supplier Payments</span>
+                  <ArrowRight className="size-3.5 text-primary" />
+                </Link>
+              )}
+              {hasPermission("products:read") && (
+                <Link
+                  href="/products"
+                  className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all text-xs font-bold"
+                >
+                  <span>Product Catalog</span>
+                  <ArrowRight className="size-3.5 text-primary" />
+                </Link>
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      <SaleInvoiceModal
+        saleId={selectedSaleId}
+        onClose={() => setSelectedSaleId(null)}
+      />
     </div>
   );
 }

@@ -357,3 +357,176 @@ export interface CustomerPaymentDetail extends CustomerPaymentListItem {
     allocatedAmount: string;
   }>;
 }
+
+export type SaleMode = "SINGLE" | "BULK";
+export type SalePaymentStatus = "PAID" | "PARTIAL" | "DUE";
+export type SaleStatus = "COMPLETED" | "VOIDED";
+
+export interface SaleListItem {
+  id: string;
+  invoiceNo: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  defaultSaleMode: SaleMode;
+  subtotalAmount: string;
+  discountAmount: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: SalePaymentStatus;
+  status: SaleStatus;
+  creditLimitOverridden: boolean;
+  createdByName: string | null;
+  createdAt: string;
+  itemCount: number;
+  totalCost?: string;
+}
+
+export interface SaleLineItem {
+  id: string;
+  productId: string;
+  productName: string;
+  productNameBn: string | null;
+  productSku: string;
+  unitLabel: string;
+  saleMode: SaleMode;
+  qty: string;
+  suggestedPriceSnapshot: string;
+  unitPrice: string;
+  lineTotal: string;
+  isBelowSuggested: boolean;
+  unitCostSnapshot?: string;
+  isBelowCost?: boolean;
+}
+
+export interface SalePaymentAllocation {
+  allocationId: string;
+  paymentId: string;
+  receiptNo: string;
+  allocatedAmount: string;
+  paymentMethod: PaymentMethod;
+  status: "COMPLETED" | "VOIDED";
+  paidAt: string;
+}
+
+export interface SaleDetail {
+  id: string;
+  invoiceNo: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerAddress: string | null;
+  customerType: CustomerType;
+  defaultSaleMode: SaleMode;
+  subtotalAmount: string;
+  discountAmount: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: SalePaymentStatus;
+  status: SaleStatus;
+  creditLimitOverridden: boolean;
+  notes: string | null;
+  createdByName: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  createdAt: string;
+  items: SaleLineItem[];
+  payments: SalePaymentAllocation[];
+}
+
+export interface CreateSalePayload {
+  customerId: string;
+  defaultSaleMode: SaleMode;
+  discountAmount?: number;
+  paidAmount?: number;
+  paymentMethod?: PaymentMethod;
+  referenceNo?: string | null;
+  overrideCreditLimit?: boolean;
+  notes?: string | null;
+  items: Array<{
+    productId: string;
+    saleMode: SaleMode;
+    qty: number;
+    unitPrice: number;
+  }>;
+}
+
+export interface DashboardSummaryResponse {
+  asOfDate: string;
+  todaySingleSales: string;
+  todaySingleCount: number;
+  todayBulkSales: string;
+  todayBulkCount: number;
+  totalStockValue: string | null;
+  totalProducts: number;
+  lowStockCount: number;
+  customerBakiTotal: string;
+  supplierPayableTotal: string;
+  todayBakiCollected: string;
+  todaySupplierPaid: string;
+  lowStockProducts: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    unitLabel: string;
+    currentStock: string;
+    reorderLevel: string;
+  }>;
+  recentSales: Array<{
+    id: string;
+    invoiceNo: string;
+    customerName: string;
+    defaultSaleMode: SaleMode;
+    totalAmount: string;
+    dueAmount: string;
+    paymentStatus: SalePaymentStatus;
+    createdByName: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface ProfitVarianceReportResponse {
+  summary: {
+    totalRevenue: string;
+    totalCostOfGoods: string;
+    grossProfit: string;
+    grossMarginPct: number;
+    totalDiscount: string;
+    singleRevenue: string;
+    singleCount: number;
+    bulkRevenue: string;
+    bulkCount: number;
+    belowSuggestedCount: number;
+    belowCostCount: number;
+  };
+  variances: Array<{
+    id: string;
+    saleId: string;
+    invoiceNo: string;
+    soldAt: string;
+    cashierName: string | null;
+    productName: string;
+    productSku: string;
+    unitLabel: string;
+    saleMode: SaleMode;
+    qty: string;
+    suggestedPrice: string;
+    soldPrice: string;
+    unitCost: string;
+    isBelowSuggested: boolean;
+    isBelowCost: boolean;
+    variancePerUnit: string;
+  }>;
+  staffCollections: Array<{
+    userId: string;
+    staffName: string;
+    salesCount: number;
+    totalBilled: string;
+    posCollected: string;
+    bakiGiven: string;
+    receiptCount: number;
+    totalReceiptsCollected: string;
+  }>;
+}

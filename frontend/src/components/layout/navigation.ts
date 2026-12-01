@@ -42,7 +42,6 @@ export const SIDEBAR_NAV: NavItem[] = [
     href: "/pos",
     icon: ShoppingBag,
     permission: "sales:create",
-    badge: "Slice 5",
   },
   {
     label: "Inventory & Stock-In",
@@ -89,7 +88,6 @@ export const SIDEBAR_NAV: NavItem[] = [
         href: "/sales",
         permission: "sales:read",
         description: "Single/Bulk sales history, print & void",
-        badge: "Slice 5",
       },
       {
         label: "Baki & Payments",
@@ -108,7 +106,6 @@ export const SIDEBAR_NAV: NavItem[] = [
         href: "/reports",
         permission: "reports:view_profit",
         description: "Single vs. Bulk revenue, margin & manual price variance",
-        badge: "Slice 5",
       },
     ],
   },

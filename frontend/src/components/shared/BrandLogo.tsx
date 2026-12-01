@@ -31,6 +31,7 @@ export function BrandLogo({
           alt="Hisab Khata"
           width={px}
           height={px}
+          unoptimized
           priority
           className="object-contain"
         />
@@ -48,6 +49,7 @@ export function BrandLogo({
           alt="Hisab Khata Logo"
           width={186}
           height={80}
+          unoptimized
           priority
           className={cn("w-auto object-contain", heightClass)}
         />

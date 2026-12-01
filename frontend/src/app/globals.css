@@ -220,3 +220,26 @@ dialog::backdrop {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@media print {
+  .no-print,
+  aside,
+  header,
+  nav {
+    display: none !important;
+  }
+
+  dialog {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .printable-invoice {
+    border: none !important;
+    padding: 0 !important;
+  }
+}
