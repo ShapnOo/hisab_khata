@@ -11,8 +11,10 @@ let productsTable: (typeof import("../../src/db/schema/index.js"))["products"];
 let stockMovementsTable: (typeof import("../../src/db/schema/index.js"))["stockMovements"];
 let categoriesTable: (typeof import("../../src/db/schema/index.js"))["categories"];
 let suppliersTable: (typeof import("../../src/db/schema/index.js"))["suppliers"];
+let supplierPaymentsTable: (typeof import("../../src/db/schema/index.js"))["supplierPayments"];
 let purchasesTable: (typeof import("../../src/db/schema/index.js"))["purchases"];
 let customersTable: (typeof import("../../src/db/schema/index.js"))["customers"];
+let customerPaymentsTable: (typeof import("../../src/db/schema/index.js"))["customerPayments"];
 let salesTable: (typeof import("../../src/db/schema/index.js"))["sales"];
 let saleReturnsTable: (typeof import("../../src/db/schema/index.js"))["saleReturns"];
 
@@ -48,8 +50,10 @@ describe("Audit Remediation Integration Tests", () => {
     stockMovementsTable = schemaMod.stockMovements;
     categoriesTable = schemaMod.categories;
     suppliersTable = schemaMod.suppliers;
+    supplierPaymentsTable = schemaMod.supplierPayments;
     purchasesTable = schemaMod.purchases;
     customersTable = schemaMod.customers;
+    customerPaymentsTable = schemaMod.customerPayments;
     salesTable = schemaMod.sales;
     saleReturnsTable = schemaMod.saleReturns;
 
@@ -59,9 +63,19 @@ describe("Audit Remediation Integration Tests", () => {
 
   afterAll(async () => {
     try {
+      if (createdCustomerIds.length > 0) {
+        await db
+          .delete(customerPaymentsTable)
+          .where(inArray(customerPaymentsTable.customerId, createdCustomerIds));
+      }
       if (createdSaleIds.length > 0) {
         await db.delete(saleReturnsTable).where(inArray(saleReturnsTable.saleId, createdSaleIds));
         await db.delete(salesTable).where(inArray(salesTable.id, createdSaleIds));
+      }
+      if (createdSupplierIds.length > 0) {
+        await db
+          .delete(supplierPaymentsTable)
+          .where(inArray(supplierPaymentsTable.supplierId, createdSupplierIds));
       }
       if (createdPurchaseIds.length > 0) {
         await db.delete(purchasesTable).where(inArray(purchasesTable.id, createdPurchaseIds));
@@ -90,94 +104,88 @@ describe("Audit Remediation Integration Tests", () => {
   });
 
   it("enforces weightedAvgCost reversal on purchase void, minSinglePrice, and STAFF full-return RBAC", async () => {
-    const ownerAgent = request.agent(app);
-    const ownerLogin = await ownerAgent
+    const ownerLogin = await request(app)
       .post("/api/v1/auth/login")
       .send({ email: ownerEmail, password: ownerPassword });
     expect(ownerLogin.status).toBe(200);
-    const ownerCsrf = ownerLogin.body.data.csrfToken as string;
+    const ownerToken = ownerLogin.body.data.accessToken as string;
 
     // Create a STAFF user
     const staffEmail = `audit_staff_${Date.now()}@hisabkhata.local`;
     createdUserEmails.push(staffEmail);
-    const rolesRes = await ownerAgent.get("/api/v1/roles");
-    const staffRole = (rolesRes.body.data as Array<{ id: string; code: string }>).find(
-      (r) => r.code === "STAFF",
-    );
-    expect(staffRole).toBeDefined();
 
-    const createUserRes = await ownerAgent
+    const createUserRes = await request(app)
       .post("/api/v1/users")
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .send({
         name: "Audit Staff",
         email: staffEmail,
         password: "StaffPass#2026!",
-        roleId: staffRole!.id,
+        roleCode: "STAFF",
+        mustChangePassword: false,
       });
     expect(createUserRes.status).toBe(201);
 
-    const staffAgent = request.agent(app);
-    const staffLogin = await staffAgent
+    const staffLogin = await request(app)
       .post("/api/v1/auth/login")
       .send({ email: staffEmail, password: "StaffPass#2026!" });
     expect(staffLogin.status).toBe(200);
-    const staffCsrf = staffLogin.body.data.csrfToken as string;
+    const staffToken = staffLogin.body.data.accessToken as string;
 
     // Create category, supplier, customer, and product with minSinglePrice
-    const catRes = await ownerAgent
+    const catRes = await request(app)
       .post("/api/v1/categories")
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .send({ name: `AuditCat_${Date.now()}` });
     expect(catRes.status).toBe(201);
     const categoryId = catRes.body.data.id as string;
     createdCategoryIds.push(categoryId);
 
-    const supRes = await ownerAgent
+    const uniqueDigits = String(Date.now()).slice(-8);
+    const supRes = await request(app)
       .post("/api/v1/suppliers")
-      .set("X-CSRF-Token", ownerCsrf)
-      .send({ name: `AuditSup_${Date.now()}`, phone: "01700001122" });
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: `AuditSup_${Date.now()}`, phone: `017${uniqueDigits}` });
     expect(supRes.status).toBe(201);
     const supplierId = supRes.body.data.id as string;
     createdSupplierIds.push(supplierId);
 
-    const custRes = await ownerAgent
+    const custRes = await request(app)
       .post("/api/v1/customers")
-      .set("X-CSRF-Token", ownerCsrf)
-      .send({ name: `AuditCust_${Date.now()}`, phone: "01800001122", customerType: "RETAIL" });
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: `AuditCust_${Date.now()}`, phone: `018${uniqueDigits}`, customerType: "RETAIL" });
     expect(custRes.status).toBe(201);
     const customerId = custRes.body.data.id as string;
     createdCustomerIds.push(customerId);
 
-    const prodRes = await ownerAgent
+    const prodRes = await request(app)
       .post("/api/v1/products")
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .send({
         categoryId,
-        sku: `AUD-${Date.now()}`,
         name: "Audit Test Product",
         unitLabel: "pc",
-        suggestedSinglePrice: "200.00",
-        suggestedBulkPrice: "180.00",
-        minSinglePrice: "150.00",
-        minBulkPrice: "140.00",
-        reorderLevel: "2",
+        suggestedSinglePrice: 200,
+        suggestedBulkPrice: 180,
+        minSinglePrice: 150,
+        minBulkPrice: 140,
+        reorderLevel: 2,
       });
     expect(prodRes.status).toBe(201);
     const productId = prodRes.body.data.id as string;
     createdProductIds.push(productId);
 
     // 1. Purchase 10 units @ 100, then void -> weightedAvgCost must return to 0.00
-    const p1Res = await ownerAgent
+    const p1Res = await request(app)
       .post("/api/v1/purchases")
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .set("Idempotency-Key", crypto.randomUUID())
       .field(
         "payload",
         JSON.stringify({
           supplierId,
           purchaseDate: "2026-12-01",
-          paidAmount: "1000",
+          paidAmount: "0",
           items: [{ productId, qty: "10", unitCost: "100" }],
         }),
       );
@@ -191,9 +199,9 @@ describe("Audit Remediation Integration Tests", () => {
       .where(eq(productsTable.id, productId));
     expect(prodAfterP1?.weightedAvgCost).toBe("100.00");
 
-    const voidP1 = await ownerAgent
+    const voidP1 = await request(app)
       .post(`/api/v1/purchases/${p1Id}/void`)
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .send({ reason: "Wrong entry" });
     expect(voidP1.status).toBe(200);
 
@@ -208,9 +216,9 @@ describe("Audit Remediation Integration Tests", () => {
     expect(prodAfterVoid?.weightedAvgCost).toBe("0.00");
 
     // 2. Re-purchase 5 units @ 120 for sale tests
-    const p2Res = await ownerAgent
+    const p2Res = await request(app)
       .post("/api/v1/purchases")
-      .set("X-CSRF-Token", ownerCsrf)
+      .set("Authorization", `Bearer ${ownerToken}`)
       .set("Idempotency-Key", crypto.randomUUID())
       .field(
         "payload",
@@ -225,9 +233,9 @@ describe("Audit Remediation Integration Tests", () => {
     createdPurchaseIds.push(p2Res.body.data.id as string);
 
     // 3. STAFF cannot sell below minSinglePrice (150.00)
-    const belowMinSale = await staffAgent
+    const belowMinSale = await request(app)
       .post("/api/v1/sales")
-      .set("X-CSRF-Token", staffCsrf)
+      .set("Authorization", `Bearer ${staffToken}`)
       .set("Idempotency-Key", crypto.randomUUID())
       .send({
         customerId,
@@ -236,12 +244,12 @@ describe("Audit Remediation Integration Tests", () => {
         items: [{ productId, saleMode: "SINGLE", qty: "1", unitPrice: "100" }],
       });
     expect(belowMinSale.status).toBe(400);
-    expect(belowMinSale.body.error.code).toBe("BELOW_MINIMUM_PRICE");
+    expect(belowMinSale.body.error.code).toBe("PRICE_BELOW_MINIMUM");
 
     // 4. STAFF sells at valid price, then attempts full return -> must get 403 FORBIDDEN (needs SALES_VOID)
-    const validSale = await staffAgent
+    const validSale = await request(app)
       .post("/api/v1/sales")
-      .set("X-CSRF-Token", staffCsrf)
+      .set("Authorization", `Bearer ${staffToken}`)
       .set("Idempotency-Key", crypto.randomUUID())
       .send({
         customerId,
@@ -254,9 +262,9 @@ describe("Audit Remediation Integration Tests", () => {
     const saleItemId = validSale.body.data.items[0].id as string;
     createdSaleIds.push(saleId);
 
-    const staffFullReturn = await staffAgent
+    const staffFullReturn = await request(app)
       .post(`/api/v1/sales/${saleId}/return`)
-      .set("X-CSRF-Token", staffCsrf)
+      .set("Authorization", `Bearer ${staffToken}`)
       .send({
         reason: "Unauthorized full return",
         items: [{ saleItemId, returnQty: "1" }],

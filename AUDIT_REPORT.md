@@ -1,489 +1,383 @@
-# Hisab Khata — Independent Full-Stack Architecture, Code Quality & Database Audit Report
+# Hisab Khata — Independent Post-Remediation Full-Stack Architecture, Code Quality & Database Audit Report
 
-**Audit Date:** 2026-12-01  
+**Audit Date:** 2026-12-02  
 **Auditor Role:** Independent Principal Software Architect, Senior Full-Stack Engineer, Database Architect, Application Security Engineer, DevOps Engineer & QA Lead  
-**Scope:** Full repository (`/Volumes/Office Files/1. Projects/Hisab Khata`), covering `120` backend source files, `7` backend test files, `64` frontend source files, `24` PostgreSQL tables (`7` migrations), and root infrastructure configuration.  
-**Policy Compliance:** Zero application source files, schemas, migrations, or configs were modified during this audit.
+**Scope:** Full repository (`/Volumes/Office Files/1. Projects/Hisab Khata`), covering `194` files across `backend/src`, `backend/tests`, `frontend/src`, and `frontend/tests`, plus `26` PostgreSQL tables (`8` migrations: `0000`–`0007`), Dockerfiles, and GitHub Actions CI.  
+**Policy Compliance:** Zero application source files, schemas, migrations, or configs were modified during this re-audit.
 
 ---
 
 ## 1. Executive Summary
 
-Hisab Khata is a feature-complete, TypeScript full-stack inventory, dual-mode POS (Single Retail & Wholesale), supplier/customer Baki ledger, and reporting application. Its **foundational engineering**—specifically Argon2id password hashing, HS256 JWT + stateful session/token revocation, refresh token reuse detection, double-submit CSRF protection, binary magic-byte upload validation with `sharp` re-encoding, `decimal.js` financial arithmetic, PostgreSQL `CHECK` constraints, and deterministic `SELECT ... FOR UPDATE` row locking—is significantly stronger than typical SMB CRUD applications.
+Hisab Khata is a TypeScript full-stack inventory, dual-mode POS (`SINGLE` Retail & `BULK` Wholesale), supplier/customer Baki ledger, and reporting platform. Following the initial audit, the engineering team remediated the prior critical/high transactional idempotency TOCTOU race, `sale_returns` persistence & RBAC, purchase void `weightedAvgCost` reversal, `minSinglePrice`/`minBulkPrice` enforcement, report `saleMode` & `totalPurchaseOtherCost` SQL aggregation, database indexes/constraints (`0007_military_thunderbolt.sql`), Docker/CI scaffolding, frontend security headers, and baseline test suites.
 
-However, an independent deep inspection reveals **several real architectural, accounting, concurrency, scalability, and DevOps defects** that must be remediated before production deployment under concurrent load or multi-instance scaling:
+All automated checks currently pass (`backend`: 8 test files / 14 tests passing, `typecheck`, `lint` with 0 errors / 4 warnings, `build`; `frontend`: 3 unit tests passing, `typecheck`, `lint`, `next build` passing).
 
-1. **Idempotency TOCTOU Race Condition (`High`):** `findIdempotencyReplay()` runs outside the database transaction before work begins, and `idempotency_keys` is inserted *after* the transaction commits—allowing concurrent duplicate requests to execute twice.
-2. **Sales Return Accounting & Authorization Defects (`High`):** `POST /api/v1/sales/:saleId/return` requires only `SALES_CREATE` (allowing `STAFF` to trigger full invoice voids via full return), skips multi-invoice payment checks on full return, deletes `sale_items` on full return, and reduces `sales.paid_amount` on partial cash refunds without updating `customer_payments` / `customer_payment_allocations`.
-3. **Purchase Void `weightedAvgCost` Corruption (`High`):** `voidPurchaseReceive()` reverses stock and restores `latestPurchaseCost` / suggested prices, but never recalculates `products.weightedAvgCost`.
-4. **Unenforced Minimum Selling Prices (`Medium`):** `products.minSinglePrice` / `minBulkPrice` exist in schema and DTOs but are never enforced in `createDualModeSale()`.
-5. **Scalability & Truncation Limits (`Medium`):** Hardcoded `limit: 80` / `limit: 100` on POS/selector queries, `.limit(200)` / `.limit(50)` on reports without pagination, in-memory `RateLimiterMemory`, unimplemented `STORAGE_DRIVER=s3`, and missing secondary indexes.
-6. **Zero Frontend Tests & Zero CI/CD / Containerization (`Medium`):** No `Dockerfile`, no `.github/workflows`, and `0` frontend unit/component/E2E tests.
+However, an independent post-remediation re-audit identified **15 remaining defects and architectural risks**—including **4 High** and **7 Medium** findings—that prevent an unconditional production sign-off:
 
-**Overall Production Readiness Verdict:** **NEEDS IMPROVEMENT** (Strong security/database foundation, but **High** accounting & concurrency defects in returns, purchase voids, and idempotency must be fixed prior to high-concurrency production rollout).
+1. **Reports Tab Filter Hang (`High`):** In `frontend/src/app/(dashboard)/reports/page.tsx:55-75,222`, `profitQuery` and `businessQuery` are conditionally enabled by `activeTab`, yet line 222 still gates rendering on `!pv || !biz || !totals`. Changing date/mode filters on non-`pnl` tabs leaves the disabled query undefined and traps the UI on `"Loading report data..."`.
+2. **Hardcoded Selector & POS Truncation (`High`):** Dropdowns and POS catalog fetches remain capped at `limit: 50` / `80` / `100` across `pos/page.tsx`, `purchases/new/page.tsx`, `payments/page.tsx`, `sales/page.tsx`, `products/page.tsx`, and modals, silently hiding records and breaking barcode/SKU quick-add beyond the first page.
+3. **Single-Instance Rate Limiting & Local-Only Storage (`High`):** `RateLimiterMemory` (`rateLimiter.ts:6-19`) and local filesystem storage (`STORAGE_DRIVER=s3` fails fast at startup in `env.ts:61-66`) block horizontal multi-replica scaling and stateless container deployments.
+4. **Concurrency, Audit & Return Accounting Gaps (`Medium`):** `returnSaleItems()` omits `ORDER BY id` on `FOR UPDATE` (`sales.service.ts:734-736`), has no idempotency protection on `POST /api/v1/sales/:saleId/return`, skips multi-invoice `customerPayments` adjustment on partial cash refunds, `addAttachmentsToPurchase()` checks the 5-file limit outside the transaction (`purchases.service.ts:525-531`), `recordAuditLog` writes outside `tx`, and `server.ts:34` calls `server.closeAllConnections?.()` immediately on shutdown rather than draining active requests.
 
 ---
 
 ## 2. Project Overview
 
-- **Domain:** Wholesale & retail inventory management, multi-item stock-in receiving with attachments and procurement other-costing, supplier payables with multi-receive payment vouchers, customer Baki ledger, dual-mode POS billing (`SINGLE` vs. `BULK` with manual unit price override), invoice-based returns, and A4 printable/PDF business reports.
-- **Scale Inspected:**
-  - `backend/src/`: **120** TypeScript files (`16` feature modules, `12` schema files, `10` middleware files)
-  - `backend/tests/`: **7** test files (**13** `it()` test cases)
-  - `frontend/src/`: **64** TypeScript/TSX files (**18** Next.js App Router build routes)
-  - Database: **24** tables across **7** Drizzle SQL migrations (`0000`–`0006`)
+Hisab Khata manages:
+- **Catalog:** Categories, subcategories, brands, piece-based products with auto-generated SKUs, suggested & minimum single/bulk prices, weighted average cost (WAC), and reorder thresholds.
+- **Purchasing & Payables:** Multi-item stock-in with optional `otherCostAmount`, binary-sanitized attachments (`sharp` re-encoding), purchase voiding with WAC/price restoration, and FIFO/explicit supplier payments.
+- **Dual-Mode POS & Receivables:** Single/Bulk mode switching per invoice or line item, Walk-in & registered customers, credit-limit override RBAC, partial/full invoice returns (`RET-...`), and Baki collection receipts.
+- **Security & Governance:** Argon2id password hashing, HS256 JWT + stateful session/token revocation, refresh token reuse detection, double-submit CSRF protection, and RBAC with per-user permission overrides.
 
 ---
 
-## 3. Actual Technology Stack (Verified from `package.json` & Config)
+## 3. Actual Technology Stack
 
-| Layer | Technology | Version / Notes |
-|---|---|---|
-| **Backend Runtime / Lang** | Node.js + TypeScript (`ESNext` / `module`) | `typescript ^5.8.2`, `tsx ^4.19.3` |
-| **Backend Framework** | Express.js | `express ^4.21.2` |
-| **Database & ORM** | PostgreSQL (`pg ^8.14.1`) + Drizzle ORM | `drizzle-orm ^0.45.4`, `drizzle-kit ^0.30.6` |
-| **Validation & OpenAPI** | Zod + `@asteasolutions/zod-to-openapi` | `zod ^4.6.7`, `swagger-ui-express ^5.0.1` |
-| **Auth & Security** | `argon2 ^0.41.1`, `jose ^6.0.10`, `helmet ^8.1.0`, `hpp ^0.2.3`, `cors ^2.8.5`, `rate-limiter-flexible ^6.0.1` | Stateful sessions + CSRF double-submit |
-| **Precision Math & Media** | `decimal.js ^10.5.0`, `sharp ^0.35.6`, `file-type ^22.3.0`, `multer ^2.0.1` | Binary magic-byte check + image re-encoding |
-| **Logging & Testing** | `pino ^9.6.0`, `pino-http ^10.4.0`, `vitest ^3.0.9`, `supertest ^7.0.0` | Structured JSON logging with secret redaction |
-| **Frontend Framework** | Next.js (App Router, `--webpack`) + React | `next ^16.4.6`, `react ^19.1.0`, `typescript ^5.8.3` |
-| **Frontend State & UI** | TanStack Query `^5.72.2`, Tailwind CSS `^4.1.6`, `recharts ^2.15.3`, `lucide-react ^0.511.0`, `sonner ^2.0.3` | Native `<dialog>` modals |
-| **Unused Dependency** | `zod ^4.6.7` in `frontend/package.json:23` | Zero imports in `frontend/src/` |
+Verified directly from `backend/package.json`, `frontend/package.json`, `backend/tsconfig.json`, `frontend/tsconfig.json`, and `backend/drizzle.config.ts`:
+
+| Layer | Technology |
+|---|---|
+| Language | TypeScript (`^5.8.3` backend & frontend) |
+| Backend Runtime & Framework | Node.js 22 (ESM), Express 5 (`^5.1.0`) |
+| Database & ORM | PostgreSQL (PG 18 local, `pg ^8.16.0`), Drizzle ORM (`^0.44.5`), `drizzle-kit` |
+| Validation & Precision | `zod` (`^4.0.0` backend), `decimal.js` (`^10.5.0`) |
+| Auth & Security | `argon2`, `jsonwebtoken`, `helmet`, `rate-limiter-flexible`, `cookie-parser`, `sharp`, `file-type` |
+| Frontend Framework | Next.js `16.4.6` (App Router, Webpack build), React `19.1.0` |
+| Frontend Data & UI | `@tanstack/react-query ^5.72.2`, Tailwind CSS `^4.1.6`, `lucide-react`, `recharts`, `sonner` |
+| Testing | Backend: `vitest ^3.2.4` + `supertest`; Frontend: `node --experimental-strip-types --test` |
+| DevOps / CI | `backend/Dockerfile`, `frontend/Dockerfile` (`node:22-alpine`), `.github/workflows/ci.yml` |
 
 ---
 
 ## 4. Architecture Overview
 
-- **Backend:** Modular layered monolith (`routes -> middleware -> controller -> service -> Drizzle ORM -> PostgreSQL`). Controllers handle HTTP extraction/envelopes; services own transactions, pessimistic locking, and audit logging.
-- **Frontend:** Next.js App Router with route-group layout `(dashboard)/layout.tsx`, same-origin `/api/v1/:path*` rewrite proxy (`frontend/next.config.ts:10-17`), centralized `apiRequest` client with 401 refresh deduplication (`frontend/src/services/apiClient.ts:32-58`), and TanStack Query cache management.
+- **Backend:** Modular layered monolith (`routes -> validation middleware -> controller -> service -> Drizzle ORM / PostgreSQL`). Business logic and transaction boundaries reside cleanly in `*.service.ts`.
+- **Frontend:** Next.js App Router (`(auth)` and `(dashboard)` route groups) backed by TanStack Query, `AuthContext`, centralized `apiRequest()` (`src/services/apiClient.ts`), and domain service wrappers (`src/services/*.service.ts`).
+- **Database:** `26` normalized PostgreSQL tables with strict `NUMERIC(14,2)` / `NUMERIC(14,3)` types, `CHECK` constraints on balances and enums, and `8` sequential SQL migrations (`0000`–`0007`).
 
 ---
 
 ## 5. Backend Audit
 
-### Strengths
-- Strict startup environment validation (`backend/src/config/env.ts:4-68`), exiting if `NODE_ENV=production` lacks `COOKIE_SECURE=true` (`lines 51-54`).
-- Clean HTTP response envelopes (`common/http/apiResponse.ts`), `asyncHandler`, and centralized PostgreSQL error mapping (`middleware/errorHandler.ts:78-129`).
-- Deterministic sorted UUID `SELECT ... FOR UPDATE` locking across purchases, sales, and payments prevents multi-row deadlocks.
+**Strengths:**
+- Clean separation between routes, Zod validation, controllers, and transactional services.
+- Deterministic `ORDER BY id FOR UPDATE` locking in `createDualModeSale`, `voidSale`, `createPurchaseWithStockIn`, and `voidPurchaseReceive`.
+- `claimIdempotencyInTx` + `completeIdempotencyInTx` (`idempotency.ts:47-140`) eliminates the prior idempotency TOCTOU race and hashes uploaded file buffers with SHA-256.
+- `voidPurchaseReceive()` (`purchases.service.ts:776-867`) accurately reverses `weightedAvgCost` and restores `latestPurchaseCost` and suggested prices from remaining completed lots.
 
-### Weaknesses
-- **No explicit Repository layer:** Drizzle SQL queries and raw `tx.execute(sql...)` casts are embedded directly in service functions (`sales.service.ts`, `purchases.service.ts`, `reports.service.ts`), resulting in 230–295 line service functions.
-- **Code duplication:** Document number generators (`PUR`, `INV`, `VCH`, `RCP`), `+06:00` date range builders, and `idempotencyKeys` inserts are duplicated across 4+ service files.
-- **Sequential DB writes in loops:** Stock updates, movement inserts, and payment allocation inserts run sequentially inside `for` loops within transactions.
+**Weaknesses:**
+- `returnSaleItems()` (`sales.service.ts:734-736`) omits `ORDER BY id` on `FOR UPDATE`, lacks idempotency key support (`sales.routes.ts:113-119`), and leaves multi-invoice `customerPayments` untouched on partial cash refund (`sales.service.ts:997-999`).
+- `addAttachmentsToPurchase()` (`purchases.service.ts:525-531`) checks the attachment count outside `db.transaction` and hardcodes `5` instead of reading `env.MAX_ATTACHMENTS_PER_PURCHASE`.
+- `recordAuditLog` (`audit.service.ts`) always uses the global `db` pool rather than accepting an optional `tx` executor.
+- `server.ts:34` calls `server.closeAllConnections?.()` immediately on `SIGINT`/`SIGTERM`, cutting off active requests instead of draining them.
 
 ---
 
 ## 6. Frontend Audit
 
-### Strengths
-- `npm run typecheck` and `npm run lint` pass with `0` errors and `0` warnings.
-- Same-origin cookie proxy + `inFlightRefresh` deduplication + rotated CSRF token re-reading (`frontend/src/services/apiClient.ts:32-119`).
-- Accessible native `<dialog>` modal primitive (`frontend/src/components/shared/NativeModal.tsx:37-80`).
+**Strengths:**
+- Dead code (`UpcomingSliceCard.tsx`, unused `zod`, unused icon re-exports) has been removed.
+- `apiClient.ts` supports `AbortSignal`, single-flight `attemptTokenRefresh()`, and rotated `hk_csrf` retry.
+- `DatePicker.tsx` and `SearchableSelect.tsx` no longer nest interactive `<span role="button">` elements inside trigger `<button>` elements.
+- `next.config.ts` now sets `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and `Content-Security-Policy`.
 
-### Weaknesses
-- **Dead code:** `src/components/shared/UpcomingSliceCard.tsx:1-31` is unused; `src/components/layout/navigation.ts:171` re-exports unused icons (`Truck, Receipt, Wallet, FileSearch`); `zod` in `package.json:23` is unused; `AppTopbar.tsx:281-305` has a hardcoded stubbed notification bell.
-- **Monolithic components:** `reports/page.tsx` (940 lines), `PosParts.tsx` (718 lines), `types/api.ts` (646 lines), `ProductModals.tsx` (598 lines).
-- **Performance:** Un-debounced search inputs trigger immediate refetches without `AbortController`; `pos/page.tsx:205-223` attaches `window.addEventListener("keydown", ...)` in a `useEffect` without a dependency array (re-attaching every render); `reports/page.tsx:55-75` unconditionally fetches both report endpoints regardless of active tab.
-- **Accessibility:** Nested `<span role="button">` inside `<button>` in `DatePicker.tsx:148-179` and `SearchableSelect.tsx:124-161`; missing `aria-expanded`/`aria-haspopup` on `AppTopbar.tsx` menus; clickable `<tr>` rows in `DataTable.tsx:105-112` lack keyboard handlers.
+**Weaknesses:**
+- **Regression (`reports/page.tsx:55-75,222`):** Conditional `enabled` flags on `profitQuery` / `businessQuery` conflict with `if (isLoading || !pv || !biz || !totals)`, causing non-`pnl` tabs to hang on filter updates.
+- **Data Truncation:** `limit: 50/80/100` on dropdowns and POS product fetches (`pos/page.tsx:71,84,90`, `purchases/new/page.tsx:89-107`, `payments/page.tsx:64,69`, `sales/page.tsx:41`, `products/page.tsx:58,63`, etc.).
+- **Missing Search Debouncing:** Typing in search inputs immediately fires HTTP requests per keystroke.
+- **Prop Mismatch (`sales/page.tsx:224-228`):** Passes `hint` instead of `sublabel` to `SearchableSelect`.
+- **A11y / UI Gaps:** `DataTable.tsx:118-120` places `role="button"` on `<tr>` wrapping action buttons; `AppTopbar.tsx:291-304` still shows a static notification placeholder.
 
 ---
 
 ## 7. Database Design Audit
 
-- **Structure & Normalization:** 24 tables in 3NF with intentional, justified denormalized snapshots (`products.current_stock`, `products.weighted_avg_cost`, `customers.current_due`, `suppliers.current_payable`, `sale_items.unit_cost_snapshot`, `sale_items.suggested_price_snapshot`).
-- **Constraints:** Strong `CHECK` constraints on `sales` (`paid + due = total`), `purchases` (`paid + due = total`, `other_cost_amount >= 0`), and `stock_movements` (`movement_type`).
-- **Gaps Identified:**
-  - No `sale_returns` / `sale_return_items` table (`returnSaleItems` mutates/deletes `sale_items` in place).
-  - Missing indexes on `audit_logs(entity_type, entity_id)`, `purchases(created_at, created_by, payment_status)`, `sales(payment_status)`, `stock_movements(product_id, created_at)`, `products(deleted_at)`, `sessions(expires_at)`, and `idempotency_keys(expires_at)`.
-  - Missing `CHECK` constraints on `audit_logs.severity`, `user_permission_overrides.effect`, and missing `UNIQUE (parent_id, name)` on `categories`.
+- **Structure & Constraints:** `26` tables (`sale_returns` and `sale_return_items` added in `0007_military_thunderbolt.sql`), strong FK rules (`restrict` on ledgered entities, `cascade` on line items), and comprehensive `CHECK` constraints (`chk_sales_balance_eq`, `chk_purchases_balance_eq`, `chk_audit_logs_severity`, `chk_user_perm_overrides_effect`, non-negative stock/prices).
+- **Indexes:** Secondary indexes added in `0007` cover `audit_logs(entity_type, entity_id)`, `purchases(created_at, created_by, payment_status)`, `sales(payment_status)`, `stock_movements(product_id, created_at)`, `products(deleted_at)`, `sessions(expires_at)`, `idempotency_keys(expires_at)`, and `categories(parent_id, name)`.
+- **Remaining Risk:** No scheduled purge/TTL job exists to prune expired rows from `sessions`, `revoked_access_tokens`, and `idempotency_keys`.
 
 ---
 
 ## 8. API Audit
 
-- **Consistency:** Uniform `/api/v1/*` prefix, consistent `{ success, data, meta }` / `{ success: false, error }` envelopes, Zod `.strict()` validation on all endpoints, and OpenAPI 3.0 registry via `@asteasolutions/zod-to-openapi`.
-- **Gaps Identified:**
-  - `POST /api/v1/purchases/:purchaseId/attachments` (`purchases.routes.ts:143-150`) lacks `requireIdempotencyHeader` and cumulative `MAX_ATTACHMENTS_PER_PURCHASE` enforcement.
-  - `GET /api/v1/reports/business` and `GET /api/v1/reports/profit-variance` silently truncate results (`.limit(200)` / `.limit(50)`) without pagination metadata or truncation flags.
-  - No `DELETE /api/v1/purchases/:purchaseId/attachments/:attachmentId` endpoint.
+- Consistent `/api/v1/*` prefix, `{ success, data, meta }` / `{ success: false, error: { code, message, details, requestId } }` envelope, Zod `.strict()` request validation, and OpenAPI/Swagger registration.
+- `POST /api/v1/purchases/:purchaseId/attachments` now enforces `requireIdempotencyHeader`, and `DELETE /api/v1/purchases/:purchaseId/attachments/:attachmentId` is available.
+- **Gaps:** `POST /api/v1/sales/:saleId/return` lacks `requireIdempotencyHeader`; `GET /api/v1/reports/business` truncates `billWiseProfitRows` and `purchaseRows` at `200` without pagination metadata.
 
 ---
 
-## 9. Security Audit (OWASP Top 10)
+## 9. Security Audit
 
-| Control | Status | Notes |
-|---|---|---|
-| **Authentication & Passwords** | Strong | Argon2id (`64MiB`), rotating refresh tokens + family theft revocation; minor login email timing difference (`auth.service.ts:74-94`). |
-| **Authorization (RBAC)** | Strong with 1 High Gap | 69 authenticated route handlers; however `POST /api/v1/sales/:saleId/return` requires `SALES_CREATE` instead of `SALES_VOID` (`sales.routes.ts:113-119`). |
-| **CSRF & CORS** | Strong | Origin allowlist + double-submit `x-csrf-token` (`csrfGuard.ts:9-53`); minor `COOKIE_DOMAIN` mismatch on CSRF/clear cookies (`cookies.ts:17,29-45`). |
-| **XSS & Headers** | Good | Helmet CSP/HSTS on backend; `HttpOnly` cookies (zero tokens in `localStorage`); frontend `next.config.ts:18-30` lacks CSP & HSTS headers. |
-| **Injection & Path Traversal** | Strong | Drizzle parameterized queries; `localStorage.provider.ts:9-16` guards path traversal + `0o600` file mode. |
-| **File Upload Security** | Good with Gap | Images re-encoded via `sharp`; PDFs only checked for `%PDF-` magic bytes (`fileSanitizer.ts:52-63`). |
-| **Swagger / Secrets** | Moderate | `/api-docs` unauthenticated when `ENABLE_SWAGGER=true` (`app.ts:68-84`); fallback seed password in `env.ts:39`. |
+- **Verified Controls:** Argon2id hashing + constant-time dummy verification on unknown users (`auth.service.ts:75`), 5-attempt lockout, HS256 JWT + `jti` revocation, refresh token family reuse detection, double-submit CSRF, magic-byte + `sharp` image sanitization, private storage outside webroot, Swagger gated behind `authenticateMiddleware` in production (`app.ts:69-71`), and `STORAGE_DRIVER=s3` fail-fast (`env.ts:61-66`).
+- **Remaining Gaps:** CSP in `frontend/next.config.ts:34` permits `'unsafe-inline'` for `script-src` and `style-src`; `RateLimiterMemory` is single-instance only.
 
 ---
 
-## 10. Performance Audit
+## 10. Performance & Scalability Audit
 
-- **Database Connection Pool:** Configured in `backend/src/config/database.ts` with `pg` Pool.
-- **Bottlenecks:** Sequential `INSERT`/`UPDATE` loops inside transactions, N+1 `SELECT ... LIMIT 1` in `voidPurchaseReceive` (`purchases.service.ts:707-736`), correlated scalar subqueries on paginated lists, unbounded `stockValuationRows`/`customerDueRows` queries in `reports.service.ts:562-603`, un-debounced frontend search inputs without `AbortController`, and 6 separate Recharts `AreaChart` instances on the dashboard (`KpiStatGrid.tsx:114-134`).
-
----
-
-## 11. Scalability Audit
-
-- **Horizontal Scaling Blockers:**
-  1. `RateLimiterMemory` (`backend/src/middleware/rateLimiter.ts:6-19`) is process-local.
-  2. `localStorage.provider.ts` stores uploaded attachments on local disk; `STORAGE_DRIVER=s3` (`env.ts:32`) is unimplemented despite MinIO in `docker-compose.yml`.
-  3. Dropdown/POS queries fetch `limit: 80` / `limit: 100` instead of server-side async search pagination, which will silently omit items as catalog/customer counts exceed 100.
+- **Verified Improvements:** Batched `stockMovements` inserts in `returnSaleItems` and `voidPurchaseReceive`; SQL `SUM` for `totalPurchaseOtherCost`; single-registration POS `keydown` listener (`pos/page.tsx:204-230`).
+- **Scalability Bottlenecks:**
+  - `RateLimiterMemory` (`rateLimiter.ts:6-19`) and `STORAGE_DRIVER=local` prevent multi-instance horizontal scaling.
+  - `getBusinessReports` (`reports.service.ts:554-626`) runs unbounded queries on `productProfitRaw`, `customerDueRows`, `supplierPayableRows`, and `stockValuationRows`, while hard-limiting `billWiseRaw` and `purchaseRows` to `200`.
+  - Frontend selectors cap results at `50`–`100` items and do not debounce search inputs.
 
 ---
 
-## 12. DevOps & Deployment Audit
+## 11. DevOps & Deployment Audit
 
-- **Present:** `docker-compose.yml` (PostgreSQL 16 + optional MinIO), `backend/.env.example`, `frontend/.env.example`, `/api/v1/health` endpoint, structured Pino logging.
-- **Missing:** No `Dockerfile` for backend or frontend, no `.github/workflows` CI/CD pipeline, no automated backup/restore scripts, and `gracefulShutdown` (`backend/src/server.ts:18-32`) lacks re-entrancy guard and `server.closeAllConnections()`.
-
----
-
-## 13. Testing & QA Audit
-
-- **Backend Tests (`vitest run`):** **7/7 files, 13/13 `it()` cases passing** (`crypto.test.ts` + 6 integration files covering auth/security, products, purchases/payments, customers/Baki, sales/reports, and full E2E lifecycle).
-- **Frontend Tests:** **0 test files**, no test runner configured.
-- **Untested Backend Flows:** `POST /api/v1/purchases/:purchaseId/void`, `PATCH`/`DELETE /api/v1/brands/:id`, `PATCH`/`DELETE /api/v1/roles/:id`, `stock-movements` routes, `429` rate-limit enforcement, and true concurrent race tests.
+- **Added Infrastructure:** `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage `node:22-alpine`, non-root `node` / `nextjs` user checks — note both use `USER node`), and `.github/workflows/ci.yml`.
+- **Remaining Gaps:** Neither Dockerfile defines a `HEALTHCHECK`; `ci.yml` does not test `docker build`, does not pass `--max-warnings=0` to ESLint, and passes an unused `JWT_REFRESH_SECRET` variable (`ci.yml:30`).
 
 ---
 
-## 14. Cross-Layer Integration Audit
+## 12. Testing & QA Audit
 
-- Frontend `types/api.ts` and `services/*.ts` align cleanly with backend DTOs (verified by `tsc --noEmit` on both sides and the E2E suite).
-- **Contract / Invariant Issues Found:**
-  - `minSinglePrice` / `minBulkPrice` are captured in product creation/UI (`types/api.ts:121-122`) and `createSaleItemSchema` allows `0+`, but backend sales creation never enforces them.
-  - `returnSaleItems` breaks the cross-layer invariant `SUM(customer_payment_allocations.allocated_amount) == sales.paid_amount` on partial cash refunds.
-  - `proxy.ts:19-35` only inspects cookie presence, deferring real token validation to `/api/v1/auth/me` on mount.
+- **Backend:** 8 test files, 14 tests passing (`vitest run`), including new `audit-remediation.test.ts` covering purchase void WAC reversal, `minSinglePrice` enforcement, and `STAFF` full-return `403` RBAC.
+- **Frontend:** 1 test file (`tests/utils.test.ts`), 3 unit tests passing (`node --experimental-strip-types --test`).
+- **Gaps:** No backend tests cover `rateLimiter.ts` (`globalRateLimitMiddleware` / `loginRateLimitMiddleware`). Frontend has zero React component, API client, or browser E2E tests, and `frontend/tsconfig.json:41` excludes `tests/`.
 
 ---
 
-## 15. Code Quality Assessment
+## 13. Cross-Layer Integration Audit
 
-- TypeScript strictness is high (`0` typecheck errors in both backend and frontend; `0` ESLint errors in frontend; `0` ESLint errors and `3` `no-console` warnings in `backend/src/config/env.ts:45,52,57`).
-- Main maintainability debt is oversized service functions (230–295 lines) and oversized frontend page/modal files (550–940 lines) with duplicated filter/date/idempotency boilerplate.
-
----
-
-## 16. Folder Structure Assessment
-
-- **Current Assessment:** **Appropriate and well-organized** for the project's size and stack.
-  - **Backend (`backend/src/`):** Clean separation of `config/`, `common/`, `db/`, `infrastructure/`, `middleware/`, and `modules/` (vertical slices).
-  - **Frontend (`frontend/src/`):** Clean Next.js App Router grouping `(dashboard)/`, `components/{ui,shared,layout,auth,providers}/`, `features/`, `services/`, `hooks/`, `lib/`, `types/`.
-- **What is Misplaced / Unused:**
-  - `frontend/src/components/shared/UpcomingSliceCard.tsx` (dead component—remove).
-  - Unused icon re-exports in `frontend/src/components/layout/navigation.ts:171` (remove).
-  - Unused `zod` dependency in `frontend/package.json:23` (remove).
-- **Restructuring Verdict:** **No major restructuring is necessary.** Keep the current structure; only split oversized modules internally (e.g., extract `returnSaleItems` into `salesReturn.service.ts` and split `reports/page.tsx` tabs into `features/reports/`).
+- Financial, stock, and enum contracts between Drizzle schemas, backend DTOs, and frontend TypeScript types are aligned across POS, Purchases, Payments, and Customers.
+- **Confirmed Cross-Layer Defects:**
+  1. `frontend/src/app/(dashboard)/reports/page.tsx:55-75,222` breaks non-`pnl` tabs when filters change because UI rendering requires both `pv` and `biz` while only one query is enabled.
+  2. `frontend/src/app/(dashboard)/sales/page.tsx:224-228` passes `hint` instead of `sublabel` to `SearchableSelect`.
 
 ---
 
-## 17. Technical Debt Assessment
+## 14. Code Quality & Folder Structure Assessment
 
-- **Accumulated Debt Areas:** In-place mutation on sales returns instead of a `sale_returns` ledger; unimplemented `s3` storage driver; missing `weightedAvgCost` recalculation on purchase void; in-memory rate limiting; duplicated service helpers; monolithic frontend report/POS files; zero frontend tests; missing CI/Dockerfiles.
+- **Folder Structure:** Appropriate, clean, and well-organized (`backend/src/modules/*`, `backend/src/db/schema/*`, `frontend/src/app/(dashboard)/*`, `frontend/src/components/shared/*`, `frontend/src/services/*`). No restructuring is needed.
+- **Code Quality:** Strong TypeScript strictness (`strict: true`, `noUncheckedIndexedAccess: true` on frontend). Backend `npm run lint` emits 4 `no-console` warnings in `backend/src/config/env.ts`; frontend `npm run test` emits `MODULE_TYPELESS_PACKAGE_JSON` warning due to missing `"type": "module"` in `frontend/package.json`.
 
 ---
 
-## 18. Detailed Findings
+## 15. Detailed Remaining Findings
 
-**Finding ID:** AUDIT-001  
-**Title:** Idempotency Key TOCTOU Race Condition & Metadata-Only File Hashing  
+**Finding ID:** REAUDIT-001  
+**Title:** Reports Page Hangs on Filter Change for Non-P&L Tabs  
 **Severity:** High  
-**Category:** Backend / Concurrency & Security  
-**Location:** `backend/src/middleware/idempotency.ts:8-65`, `backend/src/modules/sales/sales.service.ts:200,465-474`, `backend/src/modules/purchases/purchases.service.ts:206,456-465`, `backend/src/modules/supplier-payments/supplierPayments.service.ts:146,295-304`, `backend/src/modules/customer-payments/customerPayments.service.ts:154,335-344`  
-**Evidence:** `findIdempotencyReplay(req)` queries `idempotency_keys` before `db.transaction()` begins, and `db.insert(idempotencyKeys)` runs *after* `db.transaction()` commits. `idempotency.ts:26-29` hashes `{ name: f.originalname, size: f.size }`.  
-**Technical Explanation:** Two simultaneous requests with the same `Idempotency-Key` both observe no existing row in `findIdempotencyReplay`, both execute stock/payment mutations concurrently, and only the second insert fails on unique key violation.  
-**Potential Impact:** Duplicate stock deductions, duplicate invoices, or double Baki/supplier payments under concurrent retries.  
-**Recommended Solution:** Insert a `PENDING` row into `idempotency_keys` at the *start* of `db.transaction()` (handling `23505` unique conflict) and update it with the final response inside the same transaction; hash uploaded file SHA-256 buffers instead of filename/size.  
-**Verification Status:** Confirmed (via code inspection; no concurrent race test exists)  
-**Remediation Priority:** Immediate
-
----
-
-**Finding ID:** AUDIT-002  
-**Title:** Sales Return Accounting Inconsistencies & Missing `SALES_VOID` Permission on Full Return  
-**Severity:** High  
-**Category:** Backend / Business Logic & Authorization  
-**Location:** `backend/src/modules/sales/sales.routes.ts:113-119`, `backend/src/modules/sales/sales.service.ts:639-909`  
-**Evidence:** `POST /:saleId/return` uses `authorize(PERMISSIONS.SALES_CREATE)`. On full return (`lines 760-830`), it deletes all `sale_items`, skips checking `allocCount > 1` multi-invoice payments, and sets `status: "VOIDED"`. On partial return with cash refund (`lines 848-895`), it reduces `sales.paid_amount` without updating `customer_payments` or `customer_payment_allocations`.  
-**Technical Explanation:** `STAFF` (who lack `SALES_VOID`) can void any invoice by returning all items; multi-invoice Baki receipts become desynchronized on full return; partial cash refunds leave `customer_payments` overstating collected cash in reports.  
-**Potential Impact:** Unauthorized invoice voiding by staff, orphaned/corrupted customer Baki allocations, and overstated cash collection reports.  
-**Recommended Solution:** Introduce a dedicated `sale_returns` + `sale_return_items` table (or require `SALES_VOID` for full returns), preserve original `sale_items`, block full returns when `allocCount > 1`, and record explicit refund/adjustment entries on `customer_payments`.  
+**Category:** Frontend / Cross-Layer  
+**Location:** `frontend/src/app/(dashboard)/reports/page.tsx:55-75, 222`  
+**Evidence:** `profitQuery` has `enabled: canViewProfit && (activeTab === "pnl" || activeTab === "variance")` and `businessQuery` has `enabled: canViewProfit && activeTab !== "variance"`, but line 222 checks `isLoading || !pv || !biz || !totals`.  
+**Technical Explanation:** Switching date/mode filters updates the `queryKey`, causing the disabled query's `.data` to become `undefined` for the new key.  
+**Potential Impact:** Users filtering `bill_pnl`, `sales`, `purchases`, `customer_baki`, `supplier_payables`, `stock`, or `variance` tabs get stuck on `"Loading report data..."`.  
+**Recommended Solution:** Gate rendering per `activeTab` (require `pv` for `variance`, `biz && totals` for business-report tabs, and both for `pnl`).  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Immediate
 
 ---
 
-**Finding ID:** AUDIT-003  
-**Title:** `voidPurchaseReceive` Fails to Recalculate `products.weightedAvgCost`  
+**Finding ID:** REAUDIT-002  
+**Title:** Hardcoded `limit: 50/80/100` Truncates POS Catalog and Entity Selectors  
 **Severity:** High  
-**Category:** Backend / Financial Integrity  
-**Location:** `backend/src/modules/purchases/purchases.service.ts:599-750` (specifically `lines 707-736`)  
-**Evidence:** `createPurchaseWithStockIn` updates `weightedAvgCost` (`lines 360-375`), whereas `voidPurchaseReceive` only restores `currentStock`, `latestPurchaseCost`, `suggestedSinglePrice`, and `suggestedBulkPrice`.  
-**Technical Explanation:** Voiding an erroneously entered stock-in receive leaves `weightedAvgCost` permanently polluted by the voided cost.  
-**Potential Impact:** Corrupted COGS, inventory stock valuation, and gross/net profit reports on all subsequent sales.  
-**Recommended Solution:** Recompute `weightedAvgCost` inside `voidPurchaseReceive` by reversing the voided lot's cost contribution (`(currentStock * avgCost - qty * unitCost) / (currentStock - qty)`) or recalculating from remaining `COMPLETED` purchase lots.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Immediate
-
----
-
-**Finding ID:** AUDIT-004  
-**Title:** Unenforced `minSinglePrice` and `minBulkPrice` Guardrails During Sale Creation  
-**Severity:** Medium  
-**Category:** Backend / Business Logic  
-**Location:** `backend/src/modules/sales/sales.schema.ts:31-35`, `backend/src/modules/sales/sales.service.ts:281-311`  
-**Evidence:** `products` stores `minSinglePrice` and `minBulkPrice`, and `ProductRecord` exposes them, yet `createDualModeSale` allows any `unitPrice >= 0` without checking against `minSinglePrice` / `minBulkPrice`.  
-**Technical Explanation:** A cashier can manually override a product's unit price to `৳0.00` or below the configured floor price without any permission check or rejection.  
-**Potential Impact:** Unauthorized deep discounting or accidental `৳0` billing at the POS.  
-**Recommended Solution:** Enforce `unitPrice >= minPrice` in `createDualModeSale` unless the caller holds a manager override permission.  
+**Category:** Frontend / Scalability  
+**Location:** `frontend/src/app/(dashboard)/pos/page.tsx:71,84,90,183-194`; `purchases/new/page.tsx:89-107`; `payments/page.tsx:64,69`; `sales/page.tsx:41`; `products/page.tsx:58,63`  
+**Evidence:** All selector queries fetch a single fixed page (`limit: 50`, `80`, or `100`), and `handleScanSubmit` only searches the in-memory `products` slice.  
+**Technical Explanation:** Catalogs or customer/supplier lists exceeding 80–100 records are silently truncated.  
+**Potential Impact:** Missing products/customers/suppliers in POS, stock-in, and payment workflows.  
+**Recommended Solution:** Implement server-backed async search in `SearchableSelect` and direct SKU/barcode lookup API call in `handleScanSubmit`.  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Short-Term
 
 ---
 
-**Finding ID:** AUDIT-005  
-**Title:** Inconsistent `saleMode` Filtering in `getProfitAndVarianceReport`  
+**Finding ID:** REAUDIT-003  
+**Title:** Local-Only File Storage Blocks Multi-Replica Deployments  
+**Severity:** High  
+**Category:** Backend / Scalability / DevOps  
+**Location:** `backend/src/config/env.ts:61-66`, `backend/src/infrastructure/storage/localStorage.provider.ts`  
+**Evidence:** `STORAGE_DRIVER=s3` exits the process on startup; only local disk storage is implemented.  
+**Technical Explanation:** Containerized or horizontally scaled instances without shared RWX storage cannot share or persist uploaded purchase attachments across restarts/replicas.  
+**Potential Impact:** Broken attachment downloads or lost files in multi-instance production environments.  
+**Recommended Solution:** Implement an S3-compatible `StorageProvider` when scaling beyond a single stateful node.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Medium-Term
+
+---
+
+**Finding ID:** REAUDIT-004  
+**Title:** Process-Local `RateLimiterMemory` Does Not Scale Horizontally  
+**Severity:** High  
+**Category:** Security / Scalability  
+**Location:** `backend/src/middleware/rateLimiter.ts:6-19`  
+**Evidence:** `globalLimiter`, `authIpLimiter`, and `authAccountLimiter` use `RateLimiterMemory`.  
+**Technical Explanation:** Rate-limit counters live in Node.js heap memory per process and reset on restart.  
+**Potential Impact:** Multi-instance deployments multiply effective brute-force allowance by replica count.  
+**Recommended Solution:** Support Redis-backed `RateLimiterRedis` when `REDIS_URL` is configured.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Medium-Term
+
+---
+
+**Finding ID:** REAUDIT-005  
+**Title:** Missing `ORDER BY id` on `FOR UPDATE` in `returnSaleItems`  
 **Severity:** Medium  
-**Category:** Backend / Reporting Accuracy  
-**Location:** `backend/src/modules/reports/reports.service.ts:283-293`  
-**Evidence:** `salesSummaryRows` filters by `sales.defaultSaleMode`, whereas `itemCostRows` filters by both `sales.defaultSaleMode` and `saleItems.saleMode`.  
-**Technical Explanation:** Because POS allows per-line `saleMode` overrides (`PosCartPane`), an invoice with `defaultSaleMode = SINGLE` containing a `BULK` line item will count that item in `totalRevenue` while excluding its cost from `cogs`.  
-**Potential Impact:** Overstated gross profit and margin % when filtering reports by `Single` or `Wholesale`.  
-**Recommended Solution:** Aggregate both revenue and COGS from `sale_items` filtered consistently by `saleItems.saleMode`.  
+**Category:** Backend / Database Concurrency  
+**Location:** `backend/src/modules/sales/sales.service.ts:734-736`  
+**Evidence:** `tx.execute(sql\`SELECT id, current_stock FROM products WHERE id IN (...) FOR UPDATE\`)` has no `ORDER BY id`.  
+**Technical Explanation:** Unlike `createDualModeSale` (`line 260`) and `voidSale` (`line 601`), lock acquisition order is non-deterministic.  
+**Potential Impact:** Potential PostgreSQL deadlocks under concurrent multi-item returns and sales.  
+**Recommended Solution:** Add `ORDER BY id` to the `FOR UPDATE` query.  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Short-Term
 
 ---
 
-**Finding ID:** AUDIT-006  
-**Title:** Unbounded & Silently Truncated Queries Across Reports and Frontend Selectors  
+**Finding ID:** REAUDIT-006  
+**Title:** Partial Sales Returns Lack Idempotency Protection and Multi-Invoice Receipt Sync  
 **Severity:** Medium  
-**Category:** Performance & Scalability  
-**Location:** `backend/src/modules/reports/reports.service.ts:340,538,559,562-603`, `frontend/src/app/(dashboard)/pos/page.tsx:71,84,90`, `frontend/src/app/(dashboard)/purchases/new/page.tsx:89-107`  
-**Evidence:** `getProfitAndVarianceReport` caps variances at `.limit(50)`; `getBusinessReports` caps `billWiseRaw`/`purchaseRows` at `.limit(200)` and leaves `customerDueRows`/`supplierPayableRows`/`stockValuationRows` unbounded; frontend POS/dropdowns fetch `limit: 80` or `limit: 100`.  
-**Technical Explanation:** As transactions exceed 200 or catalog/customers exceed 100, reports silently drop older rows (`totalPurchaseOtherCost` sums only the 200 rows) and POS/dropdowns silently omit products/customers.  
-**Potential Impact:** Incomplete financial reports, inaccurate `totalPurchaseOtherCost`, and unusable selectors at scale.  
-**Recommended Solution:** Add server-side pagination/CSV export to reports, compute `totalPurchaseOtherCost` via SQL `SUM`, and implement async server-side search in `SearchableSelect` and POS catalog pagination.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Medium-Term
-
----
-
-**Finding ID:** AUDIT-007  
-**Title:** Missing Database Indexes & Check Constraints  
-**Severity:** Medium  
-**Category:** Database / Performance & Integrity  
-**Location:** `backend/src/db/schema/audit.ts:12,21-25`, `purchases.ts:47-50`, `sales.ts:46-50`, `stockMovements.ts:32-35`, `payments.ts:18-128`, `products.ts:23,76-81`, `roles.ts:53`, `users.ts:54-57`, `idempotency.ts:28-35`  
-**Evidence:** Missing indexes on `audit_logs(entity_type, entity_id)`, `purchases(created_at, created_by, payment_status)`, `sales(payment_status)`, `stock_movements(product_id, created_at)`, `products(deleted_at)`, `sessions(expires_at)`, and `idempotency_keys(expires_at)`; missing `CHECK` constraints on `audit_logs.severity` and `user_permission_overrides.effect`; no uniqueness on `categories(parent_id, name)`.  
-**Technical Explanation:** Queries filtering by payment status, soft deletes, or product ledger date ranges will degrade to sequential scans as table sizes grow; duplicate category names under the same parent are allowed.  
-**Potential Impact:** Degraded query latency under growth and potential duplicate category creation.  
-**Recommended Solution:** Add composite/filtering indexes and `CHECK`/`UNIQUE` constraints in a new Drizzle migration.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Medium-Term
-
----
-
-**Finding ID:** AUDIT-008  
-**Title:** N+1 Query Loop in `voidPurchaseReceive` & Sequential Transaction Loops  
-**Severity:** Medium  
-**Category:** Backend / Database Performance  
-**Location:** `backend/src/modules/purchases/purchases.service.ts:344-397,652-680,707-736`, `sales.service.ts:400-433,577-597,713-763`  
-**Evidence:** `voidPurchaseReceive` executes `SELECT ... LIMIT 1` and `UPDATE products` per product inside `for (const productId of uniqueProductIds)`.  
-**Technical Explanation:** Multi-item receives/sales with 50–100 items issue hundreds of sequential round-trip queries inside a single row-locked transaction, increasing lock hold time.  
-**Potential Impact:** Elevated transaction latency and lock contention under concurrent POS/stock-in traffic.  
-**Recommended Solution:** Batch `stock_movements` and `sale_items`/`purchase_items` inserts with multi-row `.values([...])`, and use `DISTINCT ON (product_id)` to fetch latest remaining purchase prices in a single query.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Medium-Term
-
----
-
-**Finding ID:** AUDIT-009  
-**Title:** Unimplemented `STORAGE_DRIVER=s3` & Local-Only In-Memory Rate Limiting  
-**Severity:** Medium  
-**Category:** Scalability & DevOps  
-**Location:** `backend/src/config/env.ts:32`, `docker-compose.yml:20-33`, `backend/src/infrastructure/storage/`, `backend/src/middleware/rateLimiter.ts:6-19`  
-**Evidence:** `env.ts` accepts `STORAGE_DRIVER=s3` and `docker-compose.yml` defines `minio`, but only `localStorage.provider.ts` exists. `rateLimiter.ts` uses `RateLimiterMemory`.  
-**Technical Explanation:** Multi-instance deployment cannot share uploaded attachments or rate-limit counters.  
-**Potential Impact:** Broken attachment downloads (`404`) and bypassed brute-force rate limits if scaled beyond 1 Node instance.  
-**Recommended Solution:** Implement an S3/MinIO storage provider and add optional Redis backing (`RateLimiterRedis`) for production clusters.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Medium-Term
-
----
-
-**Finding ID:** AUDIT-010  
-**Title:** Missing Containerization (`Dockerfile`), CI/CD Pipelines & Graceful Connection Draining  
-**Severity:** Medium  
-**Category:** DevOps & Deployment  
-**Location:** Root directory (`docker-compose.yml`), `backend/src/server.ts:18-32`  
-**Evidence:** No `Dockerfile` or `.github/workflows` exist; `docker-compose.yml` only runs `postgres` and `minio` with fallback credentials (`change_me_strong_db_password`, `ChangeMeOwner#2026!` in `env.ts:39`); `server.ts` lacks duplicate-signal guard and `closeAllConnections()`.  
-**Technical Explanation:** Deployments are manual without automated CI verification or reproducible app images.  
-**Potential Impact:** Configuration drift, unverified merges, and slow container restarts due to keep-alive sockets.  
-**Recommended Solution:** Add multi-stage `Dockerfile`s for backend/frontend, GitHub Actions CI (`typecheck`, `lint`, `test`, `build`), and harden `gracefulShutdown` in `server.ts`.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Medium-Term
-
----
-
-**Finding ID:** AUDIT-011  
-**Title:** Missing Frontend Tests & Untested Backend Edge Flows  
-**Severity:** Medium  
-**Category:** Testing & QA  
-**Location:** `frontend/package.json:5-11`, `backend/tests/`  
-**Evidence:** `frontend/` has `0` test files and no test runner; `backend/tests/` has 13 `it()` blocks and lacks tests for `POST /purchases/:id/void`, `brands`/`roles` delete, `stock-movements`, `429` rate-limiting, and concurrent race conditions.  
-**Technical Explanation:** UI regressions (POS calculations, print CSS, form validation) and purchase-void / concurrency regressions are not caught automatically.  
-**Potential Impact:** Silent regressions in UI workflows or edge-case financial reversals.  
-**Recommended Solution:** Add Vitest + React Testing Library / Playwright smoke tests on frontend and expand backend integration tests to cover `voidPurchaseReceive`, `429` rate limits, and concurrent requests.  
+**Category:** Backend / Accounting  
+**Location:** `backend/src/modules/sales/sales.routes.ts:113-119`, `backend/src/modules/sales/sales.service.ts:671, 997-999`  
+**Evidence:** `POST /:saleId/return` does not use `requireIdempotencyHeader` or `claimIdempotencyInTx`; partial refunds skip `customerPayments` when multiple allocations exist (`sales.service.ts:997-999`).  
+**Technical Explanation:** Network retries on partial returns can double-return items; multi-invoice receipts can drift from `sales.paidAmount`.  
+**Potential Impact:** Duplicate stock/refund mutations on retry; receipt ledger mismatch on multi-invoice Baki settlements.  
+**Recommended Solution:** Add `requireIdempotencyHeader` + `claimIdempotencyInTx` on `returnSaleItems` and record explicit refund/adjustment entries for multi-invoice allocations.  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Short-Term
 
 ---
 
-**Finding ID:** AUDIT-012  
-**Title:** PDF Attachments Stored Without Sanitization & Missing Attachment Idempotency/Count Cap  
+**Finding ID:** REAUDIT-007  
+**Title:** Concurrent Attachment Upload Limit Check Outside Transaction  
 **Severity:** Medium  
-**Category:** Security / File Uploads  
-**Location:** `backend/src/infrastructure/media/fileSanitizer.ts:52-63`, `backend/src/modules/purchases/purchases.routes.ts:143-150`  
-**Evidence:** PDFs only check the 5-byte `%PDF-` signature (`fileSanitizer.ts:61`), and `POST /:purchaseId/attachments` lacks `requireIdempotencyHeader` and cumulative attachment count checks; `voidPurchaseReceive` does not clean up attachment files.  
-**Technical Explanation:** Malicious PDFs with embedded JS can be uploaded (though mitigated on download by `Content-Disposition: attachment` + `nosniff`), and repeated uploads can bypass per-receive attachment limits.  
-**Potential Impact:** Excess disk consumption and stored malicious PDFs if ever opened outside forced download.  
-**Recommended Solution:** Enforce cumulative `MAX_ATTACHMENTS_PER_PURCHASE` in DB before saving, add `Idempotency-Key` on attachment uploads, and add `DELETE /:purchaseId/attachments/:attachmentId`.  
+**Category:** Backend / Concurrency  
+**Location:** `backend/src/modules/purchases/purchases.service.ts:506, 525-531`  
+**Evidence:** `MAX_ATTACHMENTS_PER_PURCHASE = 5` is hardcoded (ignoring `env.MAX_ATTACHMENTS_PER_PURCHASE`) and checked via `db.select` before `db.transaction` without locking the `purchases` row.  
+**Technical Explanation:** Concurrent `POST /:purchaseId/attachments` calls with distinct idempotency keys can both pass the `< 5` check.  
+**Potential Impact:** Attachment count can exceed the configured cap.  
+**Recommended Solution:** Lock the `purchases` row `FOR UPDATE` and validate count against `env.MAX_ATTACHMENTS_PER_PURCHASE` inside `db.transaction`.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Short-Term
+
+---
+
+**Finding ID:** REAUDIT-008  
+**Title:** `recordAuditLog` Executes Outside Transaction Boundary  
+**Severity:** Medium  
+**Category:** Backend / Reliability  
+**Location:** `backend/src/modules/audit-logs/audit.service.ts:20-38`, `backend/src/modules/purchases/purchases.service.ts:594, 660`  
+**Evidence:** `recordAuditLog` always writes to the global `db` pool and accepts no `tx` parameter.  
+**Technical Explanation:** Calling `recordAuditLog` inside `db.transaction` persists the audit row even if the transaction later rolls back.  
+**Potential Impact:** False audit records on rolled-back transactions.  
+**Recommended Solution:** Accept an optional `tx` executor in `recordAuditLog` (or call only after transaction commit).  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Short-Term
+
+---
+
+**Finding ID:** REAUDIT-009  
+**Title:** Abrupt `server.closeAllConnections()` During Graceful Shutdown  
+**Severity:** Medium  
+**Category:** Backend / DevOps  
+**Location:** `backend/src/server.ts:26-34`  
+**Evidence:** `server.closeAllConnections?.()` is invoked immediately after `server.close(...)`.  
+**Technical Explanation:** In Node HTTP servers, `closeAllConnections()` terminates active in-flight sockets immediately rather than only idle keep-alive sockets (`closeIdleConnections()`).  
+**Potential Impact:** In-flight checkout or payment requests can be dropped during rolling deploys.  
+**Recommended Solution:** Replace `server.closeAllConnections?.()` with `server.closeIdleConnections?.()` and keep `closeAllConnections?.()` only inside the 10s forced-shutdown timeout.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Short-Term
+
+---
+
+**Finding ID:** REAUDIT-010  
+**Title:** Unpaginated / 200-Row-Truncated Business Reports & Missing Search Debouncing  
+**Severity:** Medium  
+**Category:** Backend & Frontend / Performance  
+**Location:** `backend/src/modules/reports/reports.service.ts:554-626`; `frontend/src/app/(dashboard)/pos/page.tsx:47`, `products/page.tsx:36`, `payments/page.tsx:35`, `sales/page.tsx:30`  
+**Evidence:** `getBusinessReports` hard-limits `billWiseRaw` and `purchaseRows` at `.limit(200)` while leaving 4 other queries unbounded; frontend search inputs fire queries on every keystroke.  
+**Technical Explanation:** Large datasets either truncate silently or return oversized payloads, while un-debounced inputs amplify API load.  
+**Potential Impact:** Incomplete report registers and excessive database queries under active typing.  
+**Recommended Solution:** Paginate report register endpoints and add a `250ms`–`300ms` debounce hook on search inputs.  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Medium-Term
 
 ---
 
-**Finding ID:** AUDIT-013  
-**Title:** Login Email Enumeration Timing Side-Channel & Unauthenticated Swagger Docs  
+**Finding ID:** REAUDIT-011  
+**Title:** Broken `hint` Prop on `sales/page.tsx` Customer `SearchableSelect` & CSP `'unsafe-inline'`  
+**Severity:** Medium  
+**Category:** Frontend / Security  
+**Location:** `frontend/src/app/(dashboard)/sales/page.tsx:224-228`, `frontend/next.config.ts:34`  
+**Evidence:** `sales/page.tsx` passes `hint` instead of `sublabel` (ignored by `SearchableSelect`); `next.config.ts` sets `script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'`.  
+**Technical Explanation:** Customer phone/type metadata is dropped from the dropdown; `'unsafe-inline'` weakens XSS defense-in-depth.  
+**Potential Impact:** Reduced UX clarity on customer filter and weaker CSP script enforcement.  
+**Recommended Solution:** Rename `hint` to `sublabel` in `sales/page.tsx`, and adopt nonce-based CSP for scripts when feasible.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Short-Term
+
+---
+
+**Finding ID:** REAUDIT-012  
+**Title:** Missing Frontend Component/E2E Tests, Rate-Limiter Tests & Expiring-Table Purge  
+**Severity:** Medium / Low  
+**Category:** QA / Database Maintenance  
+**Location:** `frontend/tests/utils.test.ts`, `frontend/tsconfig.json:41`, `backend/tests/`, `backend/src/db/schema/users.ts`, `idempotency.ts`  
+**Evidence:** Frontend only tests 3 utility functions (`tests/` excluded from `tsc`); backend has no test exercising `429` rate limits; `sessions`, `revoked_access_tokens`, and `idempotency_keys` have no scheduled cleanup job.  
+**Potential Impact:** UI/auth regressions, unverified rate-limit behavior, and long-term table bloat.  
+**Recommended Solution:** Add React Testing Library / Playwright E2E coverage, a rate-limiter integration test, and a periodic cleanup job for expired token/idempotency rows.  
+**Verification Status:** Confirmed  
+**Remediation Priority:** Medium-Term
+
+---
+
+**Finding ID:** REAUDIT-013  
+**Title:** Minor Code Quality, A11y & DevOps Polish Items  
 **Severity:** Low  
-**Category:** Security  
-**Location:** `backend/src/modules/auth/auth.service.ts:74-94,129-139`, `backend/src/app.ts:68-84`  
-**Evidence:** `loginWithPassword` skips Argon2id when `!user` (`lines 74-83`), and `app.ts` exposes `/api-docs` without authentication when `ENABLE_SWAGGER=true`.  
-**Technical Explanation:** Response timing reveals whether an email exists; Swagger reveals full API schema if accidentally enabled in production.  
-**Potential Impact:** Low-impact account enumeration and API surface discovery.  
-**Recommended Solution:** Run a dummy `verifyPassword` hash check when `!user`, and gate `/api-docs` behind `authenticateMiddleware` or disable in production.  
+**Category:** Code Quality / A11y / DevOps  
+**Location:** `backend/src/config/env.ts:45,52,57,62`, `frontend/package.json`, `frontend/src/components/shared/DataTable.tsx:118-120`, `AppTopbar.tsx:291-304`, `backend/Dockerfile`, `frontend/Dockerfile`, `.github/workflows/ci.yml:30,45`  
+**Evidence:** 4 ESLint `no-console` warnings in `env.ts`; missing `"type": "module"` in `frontend/package.json` causes Node ESM reparsing warning; `DataTable` `role="button"` on `<tr>` wraps action buttons; `AppTopbar` notifications bell is static; Dockerfiles lack `HEALTHCHECK`; `ci.yml` sets unused `JWT_REFRESH_SECRET` and omits `--max-warnings=0`.  
+**Recommended Solution:** Clean up warnings, add `HEALTHCHECK` to Dockerfiles, remove `JWT_REFRESH_SECRET` from `ci.yml`, and move clickable row triggers to primary cell links/buttons.  
 **Verification Status:** Confirmed  
 **Remediation Priority:** Long-Term
 
 ---
 
-**Finding ID:** AUDIT-014  
-**Title:** Frontend `useEffect` Missing Dependency Array in POS & Un-Debounced Queries Without `AbortController`  
-**Severity:** Low  
-**Category:** Frontend / Performance & Code Quality  
-**Location:** `frontend/src/app/(dashboard)/pos/page.tsx:205-223`, `frontend/src/services/apiClient.ts:60-101`, `frontend/src/app/(dashboard)/reports/page.tsx:55-75`  
-**Evidence:** `pos/page.tsx` attaches `keydown` listener on every render (`useEffect` without deps); `apiClient.ts` does not forward `AbortSignal`; `reports/page.tsx` fetches both endpoints unconditionally.  
-**Technical Explanation:** Unnecessary listener churn on every keystroke/cart update and wasted network calls during rapid typing or tab switching.  
-**Potential Impact:** Minor UI lag and redundant backend queries.  
-**Recommended Solution:** Use a `useRef` or `useCallback` + dependency array in `pos/page.tsx`, forward `signal` in `apiRequest`, debounce search inputs (250ms), and enable `profitQuery` / `businessQuery` lazily per active tab.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Short-Term
+## 16. Verification Commands and Results
+
+Executed on **2026-12-02**:
+- `cd backend && npm run typecheck && npm run lint && npm run build && npm test`:
+  - `tsc --noEmit`: **PASS** (exit `0`)
+  - `eslint src tests`: **PASS** (0 errors, 4 warnings in `src/config/env.ts`)
+  - `tsc -p tsconfig.json`: **PASS** (exit `0`)
+  - `vitest run`: **PASS** — **8 test files passed (8/8), 14 tests passed (14/14)**
+- `cd frontend && npm test && npm run typecheck && npm run lint && npm run build`:
+  - `node --experimental-strip-types --test tests/*.test.ts`: **PASS** — **3 tests passed (3/3)** (with `MODULE_TYPELESS_PACKAGE_JSON` warning)
+  - `tsc --noEmit`: **PASS** (exit `0`)
+  - `eslint src`: **PASS** (0 errors, 0 warnings)
+  - `next build --webpack`: **PASS** (18 static/route entries compiled)
 
 ---
 
-**Finding ID:** AUDIT-015  
-**Title:** Frontend Accessibility, Dead Code & Missing CSP/HSTS Headers  
-**Severity:** Low  
-**Category:** Frontend / Quality & Security Hardening  
-**Location:** `frontend/next.config.ts:7-9,18-30`, `frontend/src/proxy.ts:19-35`, `frontend/src/components/shared/DatePicker.tsx:148-179`, `SearchableSelect.tsx:124-161`, `DataTable.tsx:105-112`, `UpcomingSliceCard.tsx:1-31`, `navigation.ts:171`, `frontend/package.json:23`  
-**Evidence:** Nested `<span role="button">` inside `<button>`, missing `tabIndex`/keyboard support on clickable `<tr>`, missing CSP/HSTS in `next.config.ts`, unused `UpcomingSliceCard.tsx`, unused `zod` dependency, and `AppTopbar.tsx:281-305` stubbed notifications.  
-**Technical Explanation:** Minor WCAG accessibility violations, small bundle bloat, and incomplete frontend security headers.  
-**Potential Impact:** Screen-reader/keyboard navigation friction and dead code maintenance noise.  
-**Recommended Solution:** Replace nested `<span role="button">` with sibling buttons, add keyboard handlers to `DataTable` rows, remove dead files/exports/`zod`, and configure CSP/HSTS at Next.js or reverse-proxy level.  
-**Verification Status:** Confirmed  
-**Remediation Priority:** Long-Term
+## 17. Areas Not Verified and Limitations
+
+- Live browser visual/responsive rendering (mobile/tablet/desktop viewports) was not executed during this read-only re-audit pass.
+- `docker build` and GitHub Actions workflow execution were not run locally (no Docker daemon test executed).
+- `npm audit` against the remote npm registry was not run due to offline/sandboxed environment constraints.
 
 ---
 
-## 19. Severity Classification Summary
+## 18. Final Technical Verdict
 
-| Severity | Count | Finding IDs |
+| Area | Evaluation | Notes |
 |---|---|---|
-| **Critical** | 0 | — |
-| **High** | 3 | AUDIT-001, AUDIT-002, AUDIT-003 |
-| **Medium** | 8 | AUDIT-004, AUDIT-005, AUDIT-006, AUDIT-007, AUDIT-008, AUDIT-009, AUDIT-010, AUDIT-011, AUDIT-012 *(9 total — see note)* |
-| **Low** | 3 | AUDIT-013, AUDIT-014, AUDIT-015 |
-| **Info** | 1 | Folder structure & architectural strengths (Section 20) |
-
-*(Exact total: **15** numbered findings: **0 Critical**, **3 High**, **9 Medium**, **3 Low**.)*
-
----
-
-## 20. Positive Findings & Existing Strengths
-
-1. **Strong Cryptographic & Session Architecture:** Argon2id + HS256 JWT + stateful session/token revocation + refresh token reuse family invalidation (`auth.service.ts`, `authenticate.ts`).
-2. **Deadlock-Free Pessimistic Locking & Arbitrary Precision:** Deterministic sorted UUID `FOR UPDATE` locking + `decimal.js` + PostgreSQL `CHECK` constraints.
-3. **Upload Defense:** Magic-byte validation + `sharp` image re-encoding + path traversal guards + `0o600` file permissions.
-4. **Confidentiality Enforcement:** Server-side stripping of cost/profit fields for `STAFF` across products, stock movements, sales, and reports.
-5. **Zero-Error Static Analysis & Clean UI Architecture:** Both TypeScript compilers and ESLint pass with 0 errors; native `<dialog>` modals and A4 `@media print` styling are cleanly implemented.
-
----
-
-## 21. Recommended Improvements & 22. Prioritized Remediation Roadmap
-
-- **Phase 1 (Immediate — Before Production Load):**
-  - Fix `Idempotency-Key` TOCTOU race by inserting `PENDING` key inside `db.transaction()` (`AUDIT-001`).
-  - Fix `returnSaleItems` permission (`SALES_VOID` for full returns), preserve `sale_items`, check multi-invoice allocations, and reconcile `customer_payments` (`AUDIT-002`).
-  - Recalculate `products.weightedAvgCost` inside `voidPurchaseReceive` (`AUDIT-003`).
-- **Phase 2 (Short-Term — 1–2 Weeks):**
-  - Enforce `minSinglePrice` / `minBulkPrice` in `createDualModeSale` (`AUDIT-004`).
-  - Fix `saleMode` filtering mismatch in `getProfitAndVarianceReport` (`AUDIT-005`).
-  - Fix `pos/page.tsx` `useEffect` dependency array, add search debouncing + `AbortController` (`AUDIT-014`).
-  - Add backend tests for `voidPurchaseReceive`, `429` rate-limiting, and concurrent idempotency + start frontend smoke tests (`AUDIT-011`).
-- **Phase 3 (Medium-Term — 2–4 Weeks):**
-  - Add missing DB indexes and `CHECK`/`UNIQUE` constraints via migration (`AUDIT-007`).
-  - Replace hardcoded `limit: 80/100/200` with server-side pagination & SQL `SUM` aggregates (`AUDIT-006`).
-  - Batch sequential transaction loops & fix N+1 in `voidPurchaseReceive` (`AUDIT-008`).
-  - Add `Dockerfile`s, GitHub Actions CI, `server.closeAllConnections()`, S3/MinIO storage provider, and Redis rate limiting (`AUDIT-009`, `AUDIT-010`, `AUDIT-012`).
-- **Phase 4 (Long-Term — Hardening & Polish):**
-  - Dummy Argon2id check on missing login email, gate `/api-docs` (`AUDIT-013`), fix WCAG nested buttons, remove dead code (`UpcomingSliceCard.tsx`, unused `zod`), and add CSP/HSTS headers (`AUDIT-015`).
-
----
-
-## 23. Verification Commands & Results
-
-| Check | Command | Result |
-|---|---|---|
-| Backend Typecheck, Lint & Build | `cd backend && npm run typecheck && npm run lint && npm run build` | **PASSED** (0 errors; 3 `no-console` warnings in `env.ts`) |
-| Backend Test Suite | `cd backend && npm test` (`vitest run`) | **PASSED** (**7/7 test files, 13/13 tests**, 6.10s) |
-| Frontend Typecheck, Lint & Build | `cd frontend && npm run typecheck && npm run lint && npm run build` | **PASSED** (0 errors, 0 warnings; **18/18** routes built) |
-| Dependency Vulnerability Audit | `npm audit --json` (backend & frontend) | **NOT VERIFIED** (`403 Forbidden` to `registry.npmjs.org` in offline sandbox) |
-
----
-
-## 24. Areas Not Verified & Limitations
-
-1. **`npm audit` CVE Database Check:** Blocked by offline sandbox policy (`403 Forbidden` on `registry.npmjs.org`).
-2. **Live Browser Visual Rendering & Automated Frontend E2E:** No browser automation or frontend test suite was executed during this audit.
-3. **Production Load / Concurrency Stress Testing:** `EXPLAIN ANALYZE` under high row counts (100k+ rows) and concurrent multi-client race tests were not executed.
-
----
-
-## 25. Final Technical Verdict
-
-| Area | Evaluation | Justification |
-|---|---|---|
-| **Backend Architecture** | **PASS WITH OBSERVATIONS** | Clean modular layering, though large 250+ line service functions need decomposition. |
-| **Backend Code Quality** | **PASS WITH OBSERVATIONS** | Strict TS/ESLint passes, but helper duplication and `as unknown as` casts exist. |
-| **Frontend Architecture** | **PASS WITH OBSERVATIONS** | Clean App Router & TanStack Query setup, but large monolithic pages and dead exports exist. |
-| **Frontend Code Quality** | **PASS WITH OBSERVATIONS** | 0 TS/ESLint errors; minor `useEffect` dep omission in POS and accessibility gaps. |
-| **UI/UX Implementation** | **PASS WITH OBSERVATIONS** | Cohesive responsive UI & print CSS verified via build; not visually regression-tested in a live browser during this audit. |
-| **Database Design** | **PASS WITH OBSERVATIONS** | Strong normalization, precision, and `CHECK` constraints; missing `sale_returns` table and secondary indexes. |
-| **Database Performance** | **NEEDS IMPROVEMENT** | Sequential transaction loops, N+1 in `voidPurchaseReceive`, and missing filtering indexes. |
-| **API Architecture** | **PASS WITH OBSERVATIONS** | Consistent REST/Zod/OpenAPI design; silent `.limit(200)` truncation on reports and missing attachment idempotency. |
-| **Application Security** | **NEEDS IMPROVEMENT** | Strong crypto/CSRF/RBAC base, but `AUDIT-001` (idempotency race) and `AUDIT-002` (`STAFF` full-return void bypass) must be fixed. |
-| **Performance** | **PASS WITH OBSERVATIONS** | Adequate for SMB scale; unbounded report queries and un-debounced frontend searches need hardening. |
-| **Scalability** | **NEEDS IMPROVEMENT** | `RateLimiterMemory`, local-only disk uploads (`s3` unimplemented), and `limit: 100` client selectors block horizontal scaling. |
-| **DevOps & Deployment** | **NEEDS IMPROVEMENT** | No `Dockerfile`s, no CI/CD workflows, and missing keep-alive socket draining on shutdown. |
-| **Testing & QA** | **NEEDS IMPROVEMENT** | 13 passing backend tests, but 0 frontend tests and gaps in `voidPurchaseReceive`, rate-limit, and concurrency tests. |
-| **Documentation** | **PASS** | `ARCHITECTURE_AND_PLAN.md`, `ARCHITECTURE_AUDIT.md`, `.env.example` files, and Swagger OpenAPI docs exist. |
-| **Cross-Layer Integration** | **PASS WITH OBSERVATIONS** | Strong TS contract alignment; `minSinglePrice`/`minBulkPrice` and partial-return payment sync gaps exist. |
-| **Overall Maintainability** | **PASS WITH OBSERVATIONS** | Clean folder boundaries; splitting oversized files will keep velocity high. |
-| **Production Readiness** | **NEEDS IMPROVEMENT** | Resolve the 3 **High** findings (`AUDIT-001`, `AUDIT-002`, `AUDIT-003`) before high-concurrency production launch. |
+| Backend Architecture | **PASS WITH OBSERVATIONS** | Clean modular boundaries; `recordAuditLog` lacks `tx` parameter. |
+| Backend Code Quality | **PASS WITH OBSERVATIONS** | Strong TS strictness; 4 `no-console` lint warnings in `env.ts`. |
+| Frontend Architecture | **PASS WITH OBSERVATIONS** | Clean App Router + React Query structure; needs search debouncing & server-backed selectors. |
+| Frontend Code Quality | **NEEDS IMPROVEMENT** | `reports/page.tsx` filter-change hang (`REAUDIT-001`) and `sales/page.tsx` `hint` prop bug (`REAUDIT-011`). |
+| UI/UX Implementation | **NOT VERIFIED** | Code-level a11y verified; live browser viewport rendering not executed in this pass. |
+| Database Design | **PASS** | 26 normalized tables, `CHECK` constraints, `sale_returns` schema, and `0007` indexes verified. |
+| Database Performance | **PASS WITH OBSERVATIONS** | Key indexes present; `returnSaleItems` missing `ORDER BY id` on `FOR UPDATE`; `getBusinessReports` has 200-row cap / unbounded queries. |
+| API Architecture | **PASS WITH OBSERVATIONS** | Consistent envelope/validation; `sales/:saleId/return` lacks idempotency. |
+| Application Security | **PASS WITH OBSERVATIONS** | Strong auth/CSRF/upload controls; `RateLimiterMemory` is single-node; CSP uses `'unsafe-inline'`. |
+| Performance | **NEEDS IMPROVEMENT** | Un-debounced search inputs and truncated selectors (`50`–`100` limit). |
+| Scalability | **NEEDS IMPROVEMENT** | Local-only file storage and in-memory rate limiting block horizontal scaling. |
+| DevOps & Deployment | **PASS WITH OBSERVATIONS** | Dockerfiles & CI added; missing `HEALTHCHECK`, `closeIdleConnections()`, and `--max-warnings=0`. |
+| Testing & QA | **NEEDS IMPROVEMENT** | Backend integration suite is solid (14/14), but rate limiting is untested and frontend lacks component/E2E tests. |
+| Documentation | **PASS WITH OBSERVATIONS** | Swagger & audit docs present; operational runbooks/DR not separately documented. |
+| Cross-Layer Integration | **NEEDS IMPROVEMENT** | `reports/page.tsx` disabled-query gating bug (`REAUDIT-001`) and `sales/page.tsx` `hint` mismatch (`REAUDIT-011`). |
+| Overall Maintainability | **PASS WITH OBSERVATIONS** | Well-structured TypeScript codebase with low structural debt. |
+| Production Readiness | **NEEDS IMPROVEMENT** | Fix `REAUDIT-001` (Reports tab hang), `REAUDIT-005`/`006` (return locking/idempotency), and `REAUDIT-009` (graceful shutdown) before single-node launch; address `REAUDIT-002`/`003`/`004` before scaling. |

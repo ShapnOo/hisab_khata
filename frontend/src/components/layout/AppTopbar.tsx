@@ -300,7 +300,7 @@ export function AppTopbar({
                 <span className="text-[10px] font-semibold text-muted-foreground">Live</span>
               </div>
               <div className="py-8 px-4 text-center text-xs text-muted-foreground font-medium">
-                Low stock, overdue Baki, and price-variance alerts will appear here as slices go live.
+                No unread operational alerts.
               </div>
             </div>
           )}

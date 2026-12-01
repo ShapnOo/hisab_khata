@@ -19,6 +19,7 @@ let purchasesTable: (typeof import("../../src/db/schema/index.js"))["purchases"]
 let customersTable: (typeof import("../../src/db/schema/index.js"))["customers"];
 let customerPaymentsTable: (typeof import("../../src/db/schema/index.js"))["customerPayments"];
 let salesTable: (typeof import("../../src/db/schema/index.js"))["sales"];
+let saleReturnsTable: (typeof import("../../src/db/schema/index.js"))["saleReturns"];
 
 let ownerEmail = "";
 let ownerPassword = "";
@@ -63,6 +64,7 @@ describe("Full Business Lifecycle E2E: Catalog -> Stock-In (Other Cost) -> Suppl
     customersTable = schemaMod.customers;
     customerPaymentsTable = schemaMod.customerPayments;
     salesTable = schemaMod.sales;
+    saleReturnsTable = schemaMod.saleReturns;
 
     await seedCoreRbacAndOwner();
     app = createApp();
@@ -75,6 +77,7 @@ describe("Full Business Lifecycle E2E: Catalog -> Stock-In (Other Cost) -> Suppl
         .where(inArray(customerPaymentsTable.customerId, createdCustomerIds));
     }
     if (createdSaleIds.length > 0) {
+      await db.delete(saleReturnsTable).where(inArray(saleReturnsTable.saleId, createdSaleIds));
       await db.delete(salesTable).where(inArray(salesTable.id, createdSaleIds));
     }
     if (createdSupplierIds.length > 0) {

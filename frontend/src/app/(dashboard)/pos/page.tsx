@@ -23,6 +23,7 @@ import {
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatCurrency } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
 import {
@@ -45,6 +46,7 @@ export default function PosPage() {
 
   const [defaultMode, setDefaultMode] = useState<SaleMode>("SINGLE");
   const [productSearch, setProductSearch] = useState("");
+  const debouncedProductSearch = useDebouncedValue(productSearch, 250);
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [cart, setCart] = useState<PosCartRow[]>([]);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
@@ -65,11 +67,11 @@ export default function PosPage() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const { data: productsRes, isLoading: productsLoading } = useQuery({
-    queryKey: ["pos-products", productSearch, selectedCategoryId],
+    queryKey: ["pos-products", debouncedProductSearch, selectedCategoryId],
     queryFn: () =>
       productsService.list({
-        limit: 80,
-        search: productSearch.trim() || undefined,
+        limit: 100,
+        search: debouncedProductSearch.trim() || undefined,
         categoryId: selectedCategoryId || undefined,
         isActive: "true",
       }),
@@ -81,7 +83,7 @@ export default function PosPage() {
       categoriesService.list({
         onlyParents: true,
         activeOnly: true,
-        limit: 50,
+        limit: 100,
       }),
   });
 
@@ -180,13 +182,28 @@ export default function PosPage() {
     );
   };
 
-  const handleScanSubmit = () => {
+  const handleScanSubmit = async () => {
     const q = productSearch.trim().toLowerCase();
     if (!q) return;
     const exactMatch = products.find(
       (p) => p.barcode?.toLowerCase() === q || p.sku.toLowerCase() === q
     );
-    const target = exactMatch || (products.length === 1 ? products[0] : undefined);
+    let target = exactMatch || (products.length === 1 ? products[0] : undefined);
+    if (!target) {
+      try {
+        const res = await productsService.list({
+          search: productSearch.trim(),
+          isActive: "true",
+          limit: 10,
+        });
+        const remote = res.data ?? [];
+        target =
+          remote.find((p) => p.barcode?.toLowerCase() === q || p.sku.toLowerCase() === q) ??
+          (remote.length === 1 ? remote[0] : undefined);
+      } catch {
+        // Ignore transient lookup errors; user still sees catalog list
+      }
+    }
     if (target) {
       addProductToCart(target);
       setProductSearch("");
@@ -202,21 +219,23 @@ export default function PosPage() {
   };
 
   const keydownHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keydownHandlerRef.current = (e: KeyboardEvent) => {
-    if (e.key === "F2") {
-      e.preventDefault();
-      searchInputRef.current?.focus();
-    } else if (e.key === "F9") {
-      e.preventDefault();
-      if (cart.length > 0 && !payModalOpen) {
-        setSubmitError(null);
-        setPayModalOpen(true);
+  useEffect(() => {
+    keydownHandlerRef.current = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        if (cart.length > 0 && !payModalOpen) {
+          setSubmitError(null);
+          setPayModalOpen(true);
+        }
+      } else if (e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        handleGlobalModeSwitch(defaultMode === "SINGLE" ? "BULK" : "SINGLE");
       }
-    } else if (e.altKey && e.key.toLowerCase() === "m") {
-      e.preventDefault();
-      handleGlobalModeSwitch(defaultMode === "SINGLE" ? "BULK" : "SINGLE");
-    }
-  };
+    };
+  });
 
   // Global keyboard shortcuts (F2 Search, F9 Pay, Alt+M Mode)
   useEffect(() => {

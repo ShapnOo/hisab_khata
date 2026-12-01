@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { customersService, salesService } from "@/services";
 import type {
@@ -28,6 +29,7 @@ export default function SalesPage() {
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [customerId, setCustomerId] = useState("");
   const [saleMode, setSaleMode] = useState<SaleMode | "">("");
   const [paymentStatus, setPaymentStatus] = useState<SalePaymentStatus | "">("");
@@ -45,7 +47,7 @@ export default function SalesPage() {
     queryKey: [
       "sales",
       page,
-      search,
+      debouncedSearch,
       customerId,
       saleMode,
       paymentStatus,
@@ -57,7 +59,7 @@ export default function SalesPage() {
       salesService.list({
         page,
         limit: 20,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         customerId: customerId || undefined,
         defaultSaleMode: saleMode,
         paymentStatus,
@@ -224,7 +226,7 @@ export default function SalesPage() {
             ...customers.map((c) => ({
               value: c.id,
               label: c.name,
-              hint: c.phone || c.customerType,
+              sublabel: c.phone || c.customerType,
             })),
           ]}
         />

@@ -15,6 +15,7 @@ let supplierPaymentsTable: (typeof import("../../src/db/schema/index.js"))["supp
 let purchasesTable: (typeof import("../../src/db/schema/index.js"))["purchases"];
 let customersTable: (typeof import("../../src/db/schema/index.js"))["customers"];
 let salesTable: (typeof import("../../src/db/schema/index.js"))["sales"];
+let saleReturnsTable: (typeof import("../../src/db/schema/index.js"))["saleReturns"];
 let customerPaymentsTable: (typeof import("../../src/db/schema/index.js"))["customerPayments"];
 
 let ownerEmail = "";
@@ -55,6 +56,7 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
     purchasesTable = schemaMod.purchases;
     customersTable = schemaMod.customers;
     salesTable = schemaMod.sales;
+    saleReturnsTable = schemaMod.saleReturns;
     customerPaymentsTable = schemaMod.customerPayments;
 
     await seedCoreRbacAndOwner();
@@ -63,6 +65,7 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
 
   afterAll(async () => {
     if (createdSaleIds.length > 0) {
+      await db.delete(saleReturnsTable).where(inArray(saleReturnsTable.saleId, createdSaleIds));
       await db.delete(customerPaymentsTable).where(inArray(customerPaymentsTable.saleId, createdSaleIds));
       await db.delete(salesTable).where(inArray(salesTable.id, createdSaleIds));
     }

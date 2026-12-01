@@ -66,11 +66,13 @@ export const salesService = {
     payload: {
       reason: string;
       items: Array<{ saleItemId: string; returnQty: number }>;
-    }
+    },
+    idempotencyKey?: string,
   ) {
     const res = await apiRequest<SaleDetail>(`/api/v1/sales/${saleId}/return`, {
       method: "POST",
       body: payload,
+      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
     });
     return res.data;
   },

@@ -2,13 +2,9 @@ import {
   LayoutDashboard,
   ShoppingBag,
   Package,
-  Truck,
   Users,
-  Receipt,
-  Wallet,
   BarChart3,
   ShieldCheck,
-  FileSearch,
   UserCog,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";

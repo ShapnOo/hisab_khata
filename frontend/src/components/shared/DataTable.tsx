@@ -105,21 +105,9 @@ export function DataTable<T>({
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  onKeyDown={
-                    onRowClick
-                      ? (e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            onRowClick(row);
-                          }
-                        }
-                      : undefined
-                  }
-                  tabIndex={onRowClick ? 0 : undefined}
-                  role={onRowClick ? "button" : undefined}
                   className={cn(
                     "hover:bg-muted/30 transition-colors",
-                    onRowClick && "cursor-pointer focus:outline-none focus:bg-muted/40",
+                    onRowClick && "cursor-pointer",
                   )}
                 >
                   {columns.map((col) => (

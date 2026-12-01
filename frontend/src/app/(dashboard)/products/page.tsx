@@ -18,6 +18,7 @@ import {
   QuickCategoryModal,
 } from "@/features/products/ProductModals";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatCurrency } from "@/lib/utils";
 import {
   brandsService,
@@ -34,6 +35,7 @@ export default function ProductsPage() {
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [brandId, setBrandId] = useState("");
@@ -66,13 +68,13 @@ export default function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: [
       "products",
-      { page, search, categoryId, subcategoryId, brandId, isActiveFilter, lowStockOnly },
+      { page, search: debouncedSearch, categoryId, subcategoryId, brandId, isActiveFilter, lowStockOnly },
     ],
     queryFn: () =>
       productsService.list({
         page,
         limit: 15,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,
         brandId: brandId || undefined,

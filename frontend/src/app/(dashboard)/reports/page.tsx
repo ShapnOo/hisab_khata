@@ -124,6 +124,10 @@ export default function ReportsPage() {
   const isLoading = profitQuery.isLoading || businessQuery.isLoading;
   const pv = profitQuery.data;
   const biz = businessQuery.data;
+  const needsProfit = activeTab === "pnl" || activeTab === "variance";
+  const needsBusiness = activeTab !== "variance";
+  const isTabReady =
+    (!needsProfit || Boolean(pv)) && (!needsBusiness || Boolean(biz && totals));
 
   const filterLabel = [
     fromDate ? `From: ${fromDate}` : "All Time",
@@ -219,14 +223,14 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {isLoading || !pv || !biz || !totals ? (
+        {isLoading || !isTabReady ? (
           <div className="py-12 text-center text-xs text-slate-500">
             Loading report data...
           </div>
         ) : (
           <>
             {/* 1. PROFIT / LOSS TAB */}
-            {activeTab === "pnl" && (
+            {activeTab === "pnl" && pv && biz && totals && (
               <div className="space-y-5">
                 {/* Minimal P&L Summary Table */}
                 <div className="grid grid-cols-2 sm:grid-cols-6 print:grid-cols-6 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
@@ -376,7 +380,7 @@ export default function ReportsPage() {
             )}
 
             {/* 2. BILL-WISE PROFIT / LOSS TAB */}
-            {activeTab === "bill_pnl" && (
+            {activeTab === "bill_pnl" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -469,7 +473,7 @@ export default function ReportsPage() {
             )}
 
             {/* 3. SALE REPORT TAB */}
-            {activeTab === "sales" && (
+            {activeTab === "sales" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -561,7 +565,7 @@ export default function ReportsPage() {
             )}
 
             {/* 4. PURCHASE REPORT TAB */}
-            {activeTab === "purchases" && (
+            {activeTab === "purchases" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -655,7 +659,7 @@ export default function ReportsPage() {
             )}
 
             {/* 5. CUSTOMER BAKI REPORT */}
-            {activeTab === "customer_baki" && (
+            {activeTab === "customer_baki" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -707,7 +711,7 @@ export default function ReportsPage() {
             )}
 
             {/* 6. SUPPLIER PAYABLES REPORT */}
-            {activeTab === "supplier_payables" && (
+            {activeTab === "supplier_payables" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -755,7 +759,7 @@ export default function ReportsPage() {
             )}
 
             {/* 7. STOCK VALUATION REPORT */}
-            {activeTab === "stock" && (
+            {activeTab === "stock" && biz && totals && (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -815,7 +819,7 @@ export default function ReportsPage() {
             )}
 
             {/* 8. PRICE VARIANCE & STAFF COLLECTIONS TAB */}
-            {activeTab === "variance" && (
+            {activeTab === "variance" && pv && (
               <div className="space-y-6">
                 <div>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
