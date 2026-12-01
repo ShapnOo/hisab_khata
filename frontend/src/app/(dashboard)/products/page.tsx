@@ -1,0 +1,322 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, FolderTree, History, Package, Pencil, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SearchableSelect } from "@/components/shared/SearchableSelect";
+import {
+  ProductFormModal,
+  ProductStockHistoryModal,
+  QuickCategoryModal,
+} from "@/features/products/ProductModals";
+import { useAuth } from "@/hooks/useAuth";
+import { formatCurrency } from "@/lib/utils";
+import {
+  categoriesService,
+  productsService,
+  type SaveProductPayload,
+} from "@/services";
+import { ApiClientError } from "@/services/apiClient";
+import type { ProductRecord } from "@/types/api";
+
+export default function ProductsPage() {
+  const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
+
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [subcategoryId, setSubcategoryId] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
+  const [quickCatState, setQuickCatState] = useState<{
+    open: boolean;
+    defaultParentId: string | null;
+  }>({ open: false, defaultParentId: null });
+  const [historyProduct, setHistoryProduct] = useState<ProductRecord | null>(null);
+
+  const canCreate = hasPermission("products:create");
+  const canUpdate = hasPermission("products:update");
+  const canViewCost = hasPermission("inventory:view_cost");
+
+  const categoriesQuery = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => categoriesService.list({ limit: 100, activeOnly: true }),
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ["products", { page, search, categoryId, subcategoryId, lowStockOnly }],
+    queryFn: () =>
+      productsService.list({
+        page,
+        limit: 15,
+        search: search.trim() || undefined,
+        categoryId: categoryId || undefined,
+        subcategoryId: subcategoryId || undefined,
+        lowStockOnly,
+      }),
+  });
+
+  const saveProductMutation = useMutation({
+    mutationFn: (payload: SaveProductPayload) =>
+      editingProduct
+        ? productsService.update(editingProduct.id, payload)
+        : productsService.create(payload),
+    onSuccess: () => {
+      toast.success(editingProduct ? "Product updated" : "Product added");
+      setFormOpen(false);
+      setEditingProduct(null);
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Save failed"),
+  });
+
+  const quickCatMutation = useMutation({
+    mutationFn: (payload: { name: string; parentId: string | null }) =>
+      categoriesService.create(payload),
+    onSuccess: () => {
+      toast.success("Saved cleanly");
+      setQuickCatState({ open: false, defaultParentId: null });
+      void queryClient.invalidateQueries({ queryKey: ["categories"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Failed to save"),
+  });
+
+  const allCategories = categoriesQuery.data?.data ?? [];
+  const categoryOptions = allCategories
+    .filter((c) => !c.parentId)
+    .map((c) => ({
+      value: c.id,
+      label: c.name,
+    }));
+  const subcategoryOptions = allCategories
+    .filter((c) => Boolean(c.parentId) && (!categoryId || c.parentId === categoryId))
+    .map((c) => ({
+      value: c.id,
+      label: c.name,
+      sublabel: c.parentName ?? undefined,
+    }));
+
+  const columns: DataTableColumn<ProductRecord>[] = [
+    {
+      key: "product",
+      header: "Product",
+      render: (p) => (
+        <div>
+          <div className="font-bold text-foreground">{p.name}</div>
+          <div className="text-[10px] text-muted-foreground font-mono">
+            {p.sku}
+            {p.categoryName ? ` · ${p.categoryName}` : ""}
+            {p.subcategoryName ? ` > ${p.subcategoryName}` : ""}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "stock",
+      header: "Stock",
+      align: "right",
+      render: (p) => {
+        const qty = Number(p.currentStock);
+        return (
+          <div className="inline-flex items-center gap-1.5">
+            {p.isLowStock && (
+              <Badge variant={qty === 0 ? "destructive" : "warning"}>
+                <AlertTriangle className="size-2.5" />
+                {qty === 0 ? "Out" : "Low"}
+              </Badge>
+            )}
+            <span className="font-extrabold text-foreground">
+              {qty} {p.unitLabel}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      key: "singlePrice",
+      header: "Single Price",
+      align: "right",
+      render: (p) => (
+        <span className="font-bold text-foreground">{formatCurrency(p.suggestedSinglePrice)}</span>
+      ),
+    },
+    {
+      key: "bulkPrice",
+      header: "Wholesale Price",
+      align: "right",
+      render: (p) => (
+        <span className="font-bold text-primary">{formatCurrency(p.suggestedBulkPrice)}</span>
+      ),
+    },
+    ...(canViewCost
+      ? [
+          {
+            key: "avgCost",
+            header: "Avg Cost",
+            align: "right" as const,
+            render: (p: ProductRecord) => (
+              <span className="text-muted-foreground font-semibold">
+                {formatCurrency(p.weightedAvgCost ?? "0")}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (p) => (
+        <div className="inline-flex items-center gap-1.5">
+          <Button variant="ghost" size="xs" onClick={() => setHistoryProduct(p)}>
+            <History className="size-3" /> History
+          </Button>
+          {canUpdate && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                setEditingProduct(p);
+                setFormOpen(true);
+              }}
+            >
+              <Pencil className="size-3" /> Edit
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        icon={Package}
+        title="Product Catalog (Single & Wholesale)"
+        subtitle="Set suggested Single and Wholesale prices per piece — override anytime during sale."
+        actions={
+          <>
+            <Link
+              href="/categories"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 h-8 text-xs font-bold text-foreground hover:bg-secondary/60 transition-colors"
+            >
+              <FolderTree className="size-3.5" />
+              Categories
+            </Link>
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingProduct(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus className="size-3.5" /> Add Product
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <DataTable
+        ariaLabel="Products catalog table"
+        columns={columns}
+        rows={productsQuery.data?.data ?? []}
+        rowKey={(p) => p.id}
+        isLoading={productsQuery.isLoading}
+        emptyMessage="No products yet. Click Add Product to create your first item."
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder="Search product name, SKU, or barcode..."
+        filters={
+          <>
+            <SearchableSelect
+              className="w-44"
+              options={categoryOptions}
+              value={categoryId}
+              onChange={(val) => {
+                setCategoryId(val);
+                setSubcategoryId("");
+                setPage(1);
+              }}
+              clearable
+              placeholder="All categories..."
+              quickAddLabel="Quick Add Category"
+              onQuickAdd={
+                canCreate
+                  ? () => setQuickCatState({ open: true, defaultParentId: null })
+                  : undefined
+              }
+            />
+            <SearchableSelect
+              className="w-44"
+              options={subcategoryOptions}
+              value={subcategoryId}
+              onChange={(val) => {
+                setSubcategoryId(val);
+                setPage(1);
+              }}
+              clearable
+              placeholder="All subcategories..."
+            />
+            <Button
+              variant={lowStockOnly ? "destructiveSoft" : "outline"}
+              size="sm"
+              onClick={() => {
+                setLowStockOnly((v) => !v);
+                setPage(1);
+              }}
+            >
+              <AlertTriangle className="size-3.5" /> Low Stock Only
+            </Button>
+          </>
+        }
+        pagination={productsQuery.data?.meta}
+        onPageChange={setPage}
+      />
+
+      <ProductFormModal
+        key={editingProduct?.id ?? (formOpen ? "new-open" : "closed")}
+        open={formOpen}
+        editingProduct={editingProduct}
+        categories={allCategories}
+        loading={saveProductMutation.isPending}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingProduct(null);
+        }}
+        onQuickAddCategory={(parentId) =>
+          setQuickCatState({ open: true, defaultParentId: parentId ?? null })
+        }
+        onSubmit={(payload) => saveProductMutation.mutate(payload)}
+      />
+
+      <QuickCategoryModal
+        key={`${quickCatState.open ? "cat-open" : "cat-closed"}-${quickCatState.defaultParentId ?? "root"}`}
+        open={quickCatState.open}
+        parentCategories={allCategories}
+        defaultParentId={quickCatState.defaultParentId}
+        loading={quickCatMutation.isPending}
+        onClose={() => setQuickCatState({ open: false, defaultParentId: null })}
+        onSubmit={(payload) => quickCatMutation.mutate(payload)}
+      />
+
+      <ProductStockHistoryModal
+        product={historyProduct}
+        onClose={() => setHistoryProduct(null)}
+      />
+    </div>
+  );
+}

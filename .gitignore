@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment variables (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Private uploaded files & logs
+backend/storage/private/*
+!backend/storage/private/.gitkeep
+*.log
+npm-debug.log*
+
+# Coverage & caches
+coverage/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db

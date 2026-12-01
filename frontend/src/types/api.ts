@@ -1,0 +1,271 @@
+export type RoleCode = "OWNER" | "MANAGER" | "STAFF";
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ApiSuccessResponse<T> {
+  success: true;
+  data: T;
+  meta?: PaginationMeta;
+}
+
+export interface ApiErrorBody {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+    requestId?: string;
+  };
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  roleCode: RoleCode;
+  roleName?: string;
+  mustChangePassword?: boolean;
+  permissions: string[];
+}
+
+export interface UserRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  roleId: string;
+  roleCode: RoleCode;
+  roleName: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface RoleRecord {
+  id: string;
+  code: RoleCode;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+  permissions: string[];
+}
+
+export interface PermissionCatalogItem {
+  id: string;
+  key: string;
+  module: string;
+  description: string;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actorId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  severity: "INFO" | "WARN" | "CRITICAL";
+  beforeState: Record<string, unknown> | null;
+  afterState: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  ipAddress: string | null;
+  requestId: string | null;
+  createdAt: string;
+}
+
+export interface CategoryRecord {
+  id: string;
+  parentId: string | null;
+  parentName: string | null;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  subcategoryCount?: number;
+  productCount?: number;
+  createdAt: string;
+}
+
+export interface ProductRecord {
+  id: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  subcategoryId: string | null;
+  subcategoryName: string | null;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  description: string | null;
+  unitLabel: string;
+  suggestedSinglePrice: string;
+  suggestedBulkPrice: string;
+  minSinglePrice: string | null;
+  minBulkPrice: string | null;
+  currentStock: string;
+  reorderLevel: string;
+  isLowStock: boolean;
+  isActive: boolean;
+  weightedAvgCost?: string;
+  latestPurchaseCost?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StockMovementRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  unitLabel: string;
+  movementType: string;
+  qtyDelta: string;
+  balanceAfter: string;
+  unitCost?: string;
+  referenceType: string;
+  referenceId: string | null;
+  notes: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "CARD";
+
+export interface SupplierRecord {
+  id: string;
+  name: string;
+  phone: string | null;
+  companyName: string | null;
+  address: string | null;
+  notes: string | null;
+  openingPayable: string;
+  currentPayable: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnpaidPurchaseSummary {
+  id: string;
+  purchaseNo: string;
+  supplierInvoiceNo: string | null;
+  purchaseDate: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: "PAID" | "PARTIAL" | "DUE";
+}
+
+export interface SupplierLedgerResponse {
+  supplier: SupplierRecord;
+  unpaidReceives: UnpaidPurchaseSummary[];
+  recentPurchases: PurchaseListItem[];
+  recentPayments: SupplierPaymentListItem[];
+}
+
+export interface PurchaseListItem {
+  id: string;
+  purchaseNo: string;
+  supplierId: string;
+  supplierName: string;
+  supplierCompany: string | null;
+  supplierInvoiceNo: string | null;
+  purchaseDate: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: "PAID" | "PARTIAL" | "DUE";
+  status: "COMPLETED" | "VOIDED";
+  createdByName: string;
+  createdAt: string;
+  itemCount: number;
+  attachmentCount: number;
+}
+
+export interface PurchaseAttachmentMeta {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  createdAt: string;
+}
+
+export interface PurchaseDetail {
+  id: string;
+  purchaseNo: string;
+  supplierId: string;
+  supplierName: string;
+  supplierPhone: string | null;
+  supplierCompany: string | null;
+  supplierInvoiceNo: string | null;
+  purchaseDate: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: "PAID" | "PARTIAL" | "DUE";
+  status: "COMPLETED" | "VOIDED";
+  notes: string | null;
+  createdByName: string;
+  voidedAt: string | null;
+  voidReason: string | null;
+  createdAt: string;
+  items: Array<{
+    id: string;
+    productId: string;
+    productName: string;
+    productSku: string;
+    unitLabel: string;
+    qty: string;
+    unitCost: string;
+    lineTotal: string;
+    suggestedSinglePrice?: string | null;
+    suggestedBulkPrice?: string | null;
+  }>;
+  attachments: PurchaseAttachmentMeta[];
+  payments: Array<{
+    allocationId: string;
+    paymentId: string;
+    voucherNo: string;
+    allocatedAmount: string;
+    paymentMethod: PaymentMethod;
+    status: "COMPLETED" | "VOIDED";
+    paidAt: string;
+  }>;
+}
+
+export interface SupplierPaymentListItem {
+  id: string;
+  voucherNo: string;
+  supplierId: string;
+  supplierName: string;
+  supplierCompany: string | null;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  referenceNo: string | null;
+  status: "COMPLETED" | "VOIDED";
+  paidByName: string;
+  paidAt: string;
+  receiveCount: number;
+}
+
+export interface SupplierPaymentDetail extends SupplierPaymentListItem {
+  notes: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  allocations: Array<{
+    id: string;
+    purchaseId: string;
+    purchaseNo: string;
+    purchaseDate: string;
+    supplierInvoiceNo: string | null;
+    purchaseTotal: string;
+    purchaseDueAfter: string;
+    allocatedAmount: string;
+  }>;
+}
