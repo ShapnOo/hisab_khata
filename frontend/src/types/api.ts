@@ -239,6 +239,7 @@ export interface PurchaseDetail {
     productName: string;
     productSku: string;
     unitLabel: string;
+    currentStock?: string;
     qty: string;
     unitCost: string;
     lineTotal: string;
@@ -254,6 +255,15 @@ export interface PurchaseDetail {
     paymentMethod: PaymentMethod;
     status: "COMPLETED" | "VOIDED";
     paidAt: string;
+  }>;
+  returns?: Array<{
+    id: string;
+    returnNo: string;
+    totalReturnAmount: string;
+    dueReducedAmount: string;
+    cashRefundAmount: string;
+    reason: string;
+    createdAt: string;
   }>;
 }
 

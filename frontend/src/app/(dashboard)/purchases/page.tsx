@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, Boxes, Eye, Paperclip, Plus } from "lucide-react";
+import { Banknote, Boxes, Eye, Paperclip, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -13,6 +13,7 @@ import { DatePicker } from "@/components/shared/DatePicker";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { PurchaseDetailModal } from "@/features/purchases/PurchaseDetailModal";
+import { PurchaseReturnModal } from "@/features/purchases/PurchaseReturnModal";
 import { MultiReceivePayModal } from "@/features/suppliers/MultiReceivePayModal";
 import { VoucherDetailModal } from "@/features/suppliers/VoucherDetailModal";
 import { useAuth } from "@/hooks/useAuth";
@@ -40,6 +41,7 @@ export default function PurchasesPage() {
   }>({ open: false });
   const [detailPurchaseId, setDetailPurchaseId] = useState<string | null>(null);
   const [detailPaymentId, setDetailPaymentId] = useState<string | null>(null);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
 
   const canCreate = hasPermission("purchases:create");
   const canPay = hasPermission("payments:pay_supplier");
@@ -271,6 +273,16 @@ export default function PurchasesPage() {
                 {formatCurrency(selectedDueTotal)})
               </Button>
             )}
+            {canAttach && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setReturnModalOpen(true)}
+              >
+                <RotateCcw className="size-4" />
+                Stock Return
+              </Button>
+            )}
             {canCreate && (
               <Link
                 href="/purchases/new"
@@ -436,6 +448,11 @@ export default function PurchasesPage() {
         canVoid={canVoidPayment}
         onClose={() => setDetailPaymentId(null)}
         onOpenPurchase={(purId) => setDetailPurchaseId(purId)}
+      />
+
+      <PurchaseReturnModal
+        open={returnModalOpen}
+        onClose={() => setReturnModalOpen(false)}
       />
     </div>
   );

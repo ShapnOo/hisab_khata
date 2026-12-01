@@ -169,6 +169,22 @@ export const purchasesService = {
     });
     return res.data;
   },
+
+  async returnPurchase(
+    purchaseId: string,
+    payload: {
+      reason: string;
+      items: Array<{ purchaseItemId: string; returnQty: number }>;
+    },
+    idempotencyKey?: string,
+  ) {
+    const res = await apiRequest<PurchaseDetail>(`/api/v1/purchases/${purchaseId}/return`, {
+      method: "POST",
+      body: payload,
+      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
+    });
+    return res.data;
+  },
 };
 
 export const supplierPaymentsService = {
