@@ -62,6 +62,7 @@ export interface ApiFetchOptions {
   body?: unknown;
   idempotencyKey?: string;
   skipAuthRefresh?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<T>(
@@ -91,6 +92,7 @@ export async function apiRequest<T>(
       method,
       credentials: "include",
       headers,
+      signal: options.signal,
       body:
         options.body === undefined
           ? undefined

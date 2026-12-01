@@ -15,7 +15,13 @@ const server = app.listen(env.PORT, () => {
   );
 });
 
+let isShuttingDown = false;
+
 async function gracefulShutdown(signal: string): Promise<void> {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
   logger.info({ signal }, "Shutting down gracefully");
   server.close(async (closeErr) => {
     if (closeErr) {
@@ -24,6 +30,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
     await closeDatabasePool();
     process.exit(closeErr ? 1 : 0);
   });
+  server.closeAllConnections?.();
 
   setTimeout(() => {
     logger.error("Forced shutdown after timeout");

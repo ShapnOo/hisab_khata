@@ -60,7 +60,7 @@ export default function ReportsPage() {
         to: toDate || undefined,
         saleMode,
       }),
-    enabled: canViewProfit,
+    enabled: canViewProfit && (activeTab === "pnl" || activeTab === "variance"),
   });
 
   const businessQuery = useQuery({
@@ -71,7 +71,7 @@ export default function ReportsPage() {
         to: toDate || undefined,
         saleMode,
       }),
-    enabled: canViewProfit,
+    enabled: canViewProfit && activeTab !== "variance",
   });
 
   const activeTabMeta = TABS.find((t) => t.id === activeTab)!;

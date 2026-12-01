@@ -201,26 +201,29 @@ export default function PosPage() {
     setSubmitError(null);
   };
 
+  const keydownHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keydownHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.key === "F2") {
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    } else if (e.key === "F9") {
+      e.preventDefault();
+      if (cart.length > 0 && !payModalOpen) {
+        setSubmitError(null);
+        setPayModalOpen(true);
+      }
+    } else if (e.altKey && e.key.toLowerCase() === "m") {
+      e.preventDefault();
+      handleGlobalModeSwitch(defaultMode === "SINGLE" ? "BULK" : "SINGLE");
+    }
+  };
+
   // Global keyboard shortcuts (F2 Search, F9 Pay, Alt+M Mode)
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F2") {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === "F9") {
-        e.preventDefault();
-        if (cart.length > 0 && !payModalOpen) {
-          setSubmitError(null);
-          setPayModalOpen(true);
-        }
-      } else if (e.altKey && e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        handleGlobalModeSwitch(defaultMode === "SINGLE" ? "BULK" : "SINGLE");
-      }
-    };
+    const onKeyDown = (e: KeyboardEvent) => keydownHandlerRef.current(e);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, []);
 
   const quickAddCustomerMutation = useMutation({
     mutationFn: (payload: SaveCustomerPayload) => customersService.create(payload),

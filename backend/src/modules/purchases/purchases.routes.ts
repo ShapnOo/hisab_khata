@@ -13,6 +13,7 @@ import { validateRequest } from "../../middleware/validateRequest.js";
 import {
   addPurchaseAttachmentsHandler,
   createPurchaseHandler,
+  deletePurchaseAttachmentHandler,
   downloadPurchaseAttachmentHandler,
   getPurchaseHandler,
   listPurchasesHandler,
@@ -144,6 +145,7 @@ purchasesRouter.post(
   "/:purchaseId/attachments",
   authenticateMiddleware,
   authorize(PERMISSIONS.PURCHASES_UPDATE),
+  requireIdempotencyHeader,
   uploadAttachmentsMiddleware("attachments"),
   validateRequest({ params: purchaseIdParamsSchema }),
   asyncHandler(addPurchaseAttachmentsHandler),
@@ -155,6 +157,14 @@ purchasesRouter.get(
   authorize(PERMISSIONS.PURCHASES_READ),
   validateRequest({ params: attachmentParamsSchema }),
   asyncHandler(downloadPurchaseAttachmentHandler),
+);
+
+purchasesRouter.delete(
+  "/:purchaseId/attachments/:attachmentId",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.PURCHASES_UPDATE),
+  validateRequest({ params: attachmentParamsSchema }),
+  asyncHandler(deletePurchaseAttachmentHandler),
 );
 
 purchasesRouter.post(

@@ -31,6 +31,7 @@ export const stockMovements = pgTable(
   },
   (table) => [
     index("idx_stock_movements_product_id").on(table.productId),
+    index("idx_stock_movements_product_created").on(table.productId, table.createdAt),
     index("idx_stock_movements_reference").on(table.referenceType, table.referenceId),
     index("idx_stock_movements_created_at").on(table.createdAt),
     check(

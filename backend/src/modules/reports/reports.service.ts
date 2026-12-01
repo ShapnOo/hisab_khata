@@ -273,37 +273,44 @@ export async function getDashboardSummary(canViewCost: boolean) {
 }
 
 export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
-  const saleConditions = [eq(sales.status, "COMPLETED")];
+  const baseSaleConditions = [eq(sales.status, "COMPLETED")];
   if (query.from) {
-    saleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+    baseSaleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
   }
   if (query.to) {
-    saleConditions.push(lte(sales.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
-  }
-  if (query.saleMode) {
-    saleConditions.push(eq(sales.defaultSaleMode, query.saleMode));
+    baseSaleConditions.push(lte(sales.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
   }
 
-  const saleWhere = and(...saleConditions);
+  const saleWhere = and(
+    ...baseSaleConditions,
+    ...(query.saleMode ? [eq(sales.defaultSaleMode, query.saleMode)] : []),
+  );
 
-  const itemConditions = [...saleConditions];
+  const itemConditions = [...baseSaleConditions];
   if (query.saleMode) {
     itemConditions.push(eq(saleItems.saleMode, query.saleMode));
   }
   const itemWhere = and(...itemConditions);
 
-  const [salesSummaryRows, itemCostRows, variances, staffSalesRows, staffPaymentRows] =
+  const [invoiceTotalsRows, itemModeRows, itemCostRows, variances, staffSalesRows, staffPaymentRows] =
     await Promise.all([
       db
         .select({
-          mode: sales.defaultSaleMode,
           revenue: sql<string>`COALESCE(SUM(${sales.totalAmount}), 0)::numeric(14,2)::text`,
           discount: sql<string>`COALESCE(SUM(${sales.discountAmount}), 0)::numeric(14,2)::text`,
-          count: sql<number>`count(*)::int`,
         })
         .from(sales)
-        .where(saleWhere)
-        .groupBy(sales.defaultSaleMode),
+        .where(and(...baseSaleConditions)),
+      db
+        .select({
+          mode: saleItems.saleMode,
+          revenue: sql<string>`COALESCE(SUM(${saleItems.lineTotal}), 0)::numeric(14,2)::text`,
+          count: sql<number>`COUNT(DISTINCT ${saleItems.saleId})::int`,
+        })
+        .from(saleItems)
+        .innerJoin(sales, eq(saleItems.saleId, sales.id))
+        .where(itemWhere)
+        .groupBy(saleItems.saleMode),
       db
         .select({
           cogs: sql<string>`COALESCE(SUM(${saleItems.qty} * ${saleItems.unitCostSnapshot}), 0)::numeric(14,2)::text`,
@@ -374,13 +381,15 @@ export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
         .groupBy(customerPayments.receivedBy, users.name),
     ]);
 
-  const singleRow = salesSummaryRows.find((r) => r.mode === "SINGLE");
-  const bulkRow = salesSummaryRows.find((r) => r.mode === "BULK");
+  const singleRow = itemModeRows.find((r) => r.mode === "SINGLE");
+  const bulkRow = itemModeRows.find((r) => r.mode === "BULK");
 
   const singleRevDec = dec(singleRow?.revenue ?? 0);
   const bulkRevDec = dec(bulkRow?.revenue ?? 0);
-  const totalRevenueDec = singleRevDec.plus(bulkRevDec);
-  const totalDiscountDec = dec(singleRow?.discount ?? 0).plus(dec(bulkRow?.discount ?? 0));
+  const totalRevenueDec = query.saleMode
+    ? singleRevDec.plus(bulkRevDec)
+    : dec(invoiceTotalsRows[0]?.revenue ?? 0);
+  const totalDiscountDec = dec(invoiceTotalsRows[0]?.discount ?? 0);
   const cogsDec = dec(itemCostRows[0]?.cogs ?? 0);
   const grossProfitDec = totalRevenueDec.minus(cogsDec);
   const grossMarginPct = totalRevenueDec.greaterThan(0)
@@ -457,16 +466,22 @@ export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
 }
 
 export async function getBusinessReports(query: ProfitVarianceQuery) {
-  const saleConditions = [eq(sales.status, "COMPLETED")];
+  const baseSaleConditions = [eq(sales.status, "COMPLETED")];
   if (query.from) {
-    saleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
+    baseSaleConditions.push(gte(sales.createdAt, new Date(`${query.from}T00:00:00.000+06:00`)));
   }
   if (query.to) {
-    saleConditions.push(lte(sales.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
+    baseSaleConditions.push(lte(sales.createdAt, new Date(`${query.to}T23:59:59.999+06:00`)));
   }
-  if (query.saleMode) {
-    saleConditions.push(eq(sales.defaultSaleMode, query.saleMode));
-  }
+
+  const saleConditions = [
+    ...baseSaleConditions,
+    ...(query.saleMode ? [eq(sales.defaultSaleMode, query.saleMode)] : []),
+  ];
+  const productSaleItemConditions = [
+    ...baseSaleConditions,
+    ...(query.saleMode ? [eq(saleItems.saleMode, query.saleMode)] : []),
+  ];
 
   const purchaseConditions = [eq(purchases.status, "COMPLETED")];
   if (query.from) {
@@ -480,6 +495,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
     productProfitRaw,
     billWiseRaw,
     purchaseRows,
+    purchaseOtherCostTotals,
     customerDueRows,
     supplierPayableRows,
     stockRows,
@@ -498,7 +514,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
       .from(saleItems)
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
       .innerJoin(products, eq(saleItems.productId, products.id))
-      .where(and(...saleConditions))
+      .where(and(...productSaleItemConditions))
       .groupBy(products.id, products.name, products.sku, products.unitLabel)
       .orderBy(desc(sql`COALESCE(SUM(${saleItems.lineTotal}), 0)`)),
 
@@ -557,6 +573,13 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
       .where(and(...purchaseConditions))
       .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
       .limit(200),
+
+    db
+      .select({
+        totalOtherCost: sql<string>`COALESCE(SUM(${purchases.otherCostAmount}), 0)::numeric(14,2)::text`,
+      })
+      .from(purchases)
+      .where(and(...purchaseConditions)),
 
     // 4. Customer Baki Due Report
     db
@@ -667,10 +690,11 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
     };
   });
 
-  let totalPurchaseOtherCostDec = dec(0);
+  const totalPurchaseOtherCost = toMoneyString(
+    dec(purchaseOtherCostTotals[0]?.totalOtherCost ?? 0),
+  );
   const purchaseRowsWithLanded = purchaseRows.map((p) => {
     const otherDec = dec(p.otherCostAmount);
-    totalPurchaseOtherCostDec = totalPurchaseOtherCostDec.plus(otherDec);
     return {
       ...p,
       landedTotal: toMoneyString(dec(p.totalAmount).plus(otherDec)),
@@ -678,7 +702,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
   });
 
   return {
-    totalPurchaseOtherCost: toMoneyString(totalPurchaseOtherCostDec),
+    totalPurchaseOtherCost,
     productProfitRows,
     billWiseProfitRows,
     purchaseRows: purchaseRowsWithLanded,

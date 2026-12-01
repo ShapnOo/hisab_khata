@@ -13,11 +13,13 @@ import {
   customerPaymentAllocations,
   customerPayments,
   customers,
-  idempotencyKeys,
   sales,
   users,
 } from "../../db/schema/index.js";
-import { findIdempotencyReplay } from "../../middleware/idempotency.js";
+import {
+  claimIdempotencyInTx,
+  completeIdempotencyInTx,
+} from "../../middleware/idempotency.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreateCustomerPaymentInput,
@@ -90,8 +92,11 @@ export async function listCustomerPayments(query: ListCustomerPaymentsQuery) {
   };
 }
 
-export async function getCustomerPaymentById(paymentId: string) {
-  const rows = await db
+export async function getCustomerPaymentById(
+  paymentId: string,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  const rows = await executor
     .select({
       id: customerPayments.id,
       receiptNo: customerPayments.receiptNo,
@@ -120,7 +125,7 @@ export async function getCustomerPaymentById(paymentId: string) {
     throw new NotFoundError("Customer Baki receipt not found", "CUSTOMER_PAYMENT_NOT_FOUND");
   }
 
-  const allocations = await db
+  const allocations = await executor
     .select({
       id: customerPaymentAllocations.id,
       saleId: sales.id,
@@ -151,12 +156,17 @@ export async function getCustomerPaymentById(paymentId: string) {
 }
 
 export async function collectCustomerPayment(input: CreateCustomerPaymentInput, req: Request) {
-  const idem = await findIdempotencyReplay(req);
-  if (idem.cached) {
-    return { statusCode: idem.cached.statusCode, body: idem.cached.responseBody, replayed: true };
-  }
+  const txResult = await db.transaction(async (tx) => {
+    const idem = await claimIdempotencyInTx(tx, req);
+    if (idem.cached) {
+      return {
+        statusCode: idem.cached.statusCode,
+        body: idem.cached.responseBody,
+        replayed: true as const,
+        detail: null,
+      };
+    }
 
-  const createdId = await db.transaction(async (tx) => {
     const custRes = await tx.execute(
       sql`SELECT id, name, current_due, is_walk_in FROM customers WHERE id = ${input.customerId} FOR UPDATE`,
     );
@@ -326,28 +336,29 @@ export async function collectCustomerPayment(input: CreateCustomerPaymentInput, 
       })
       .where(eq(customers.id, input.customerId));
 
-    return paymentId;
+    const detail = await getCustomerPaymentById(paymentId, tx);
+    const responseEnvelope = { success: true, data: detail };
+    await completeIdempotencyInTx(tx, idem.recordId!, 201, responseEnvelope);
+
+    return {
+      statusCode: 201,
+      body: responseEnvelope,
+      replayed: false as const,
+      detail,
+    };
   });
 
-  const detail = await getCustomerPaymentById(createdId);
-  const responseEnvelope = { success: true, data: detail };
+  if (txResult.replayed) {
+    return { statusCode: txResult.statusCode, body: txResult.body, replayed: true };
+  }
 
-  await db.insert(idempotencyKeys).values({
-    userId: req.auth!.userId,
-    key: idem.key,
-    method: req.method.toUpperCase(),
-    path: req.baseUrl + req.path,
-    requestHash: idem.requestHash,
-    statusCode: 201,
-    responseBody: responseEnvelope,
-    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-  });
+  const detail = txResult.detail!;
 
   await recordAuditLog({
     actorId: req.auth!.userId,
     action: "CUSTOMER_BAKI_COLLECTED",
     entityType: "customer_payment",
-    entityId: createdId,
+    entityId: detail.id,
     afterState: {
       receiptNo: detail.receiptNo,
       customerId: input.customerId,
@@ -359,7 +370,7 @@ export async function collectCustomerPayment(input: CreateCustomerPaymentInput, 
     req,
   });
 
-  return { statusCode: 201, body: responseEnvelope, replayed: false };
+  return { statusCode: 201, body: txResult.body, replayed: false };
 }
 
 export async function voidCustomerPayment(

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   uuid,
@@ -6,6 +7,7 @@ import {
   timestamp,
   primaryKey,
   text,
+  check,
 } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
@@ -54,5 +56,8 @@ export const userPermissionOverrides = pgTable(
     updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.permissionId] })],
+  (table) => [
+    primaryKey({ columns: [table.userId, table.permissionId] }),
+    check("chk_user_perm_overrides_effect", sql`${table.effect} IN ('GRANT', 'REVOKE')`),
+  ],
 );

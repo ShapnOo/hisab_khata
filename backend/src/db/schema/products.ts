@@ -9,6 +9,7 @@ import {
   boolean,
   timestamp,
   index,
+  uniqueIndex,
   check,
 } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
@@ -26,7 +27,10 @@ export const categories = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("idx_categories_parent_id").on(table.parentId)],
+  (table) => [
+    index("idx_categories_parent_id").on(table.parentId),
+    uniqueIndex("uq_categories_parent_name").on(table.parentId, table.name),
+  ],
 );
 
 export const brands = pgTable("brands", {
@@ -79,6 +83,7 @@ export const products = pgTable(
     index("idx_products_brand_id").on(table.brandId),
     index("idx_products_name").on(table.name),
     index("idx_products_barcode").on(table.barcode),
+    index("idx_products_deleted_at").on(table.deletedAt),
     check("chk_products_single_price_nonneg", sql`${table.suggestedSinglePrice} >= 0`),
     check("chk_products_bulk_price_nonneg", sql`${table.suggestedBulkPrice} >= 0`),
     check(

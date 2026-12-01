@@ -10,14 +10,16 @@ import {
 import { dec, toMoneyString } from "../../common/utils/decimal.js";
 import { buildPaginationMeta } from "../../common/utils/pagination.js";
 import {
-  idempotencyKeys,
   purchases,
   supplierPaymentAllocations,
   supplierPayments,
   suppliers,
   users,
 } from "../../db/schema/index.js";
-import { findIdempotencyReplay } from "../../middleware/idempotency.js";
+import {
+  claimIdempotencyInTx,
+  completeIdempotencyInTx,
+} from "../../middleware/idempotency.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreateSupplierPaymentInput,
@@ -89,8 +91,11 @@ export async function listSupplierPayments(query: ListSupplierPaymentsQuery) {
   };
 }
 
-export async function getSupplierPaymentById(paymentId: string) {
-  const rows = await db
+export async function getSupplierPaymentById(
+  paymentId: string,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  const rows = await executor
     .select({
       id: supplierPayments.id,
       voucherNo: supplierPayments.voucherNo,
@@ -118,7 +123,7 @@ export async function getSupplierPaymentById(paymentId: string) {
     throw new NotFoundError("Supplier payment voucher not found", "SUPPLIER_PAYMENT_NOT_FOUND");
   }
 
-  const allocations = await db
+  const allocations = await executor
     .select({
       id: supplierPaymentAllocations.id,
       purchaseId: purchases.id,
@@ -143,12 +148,17 @@ export async function createMultiReceiveSupplierPayment(
   input: CreateSupplierPaymentInput,
   req: Request,
 ) {
-  const idem = await findIdempotencyReplay(req);
-  if (idem.cached) {
-    return { statusCode: idem.cached.statusCode, body: idem.cached.responseBody, replayed: true };
-  }
+  const txResult = await db.transaction(async (tx) => {
+    const idem = await claimIdempotencyInTx(tx, req);
+    if (idem.cached) {
+      return {
+        statusCode: idem.cached.statusCode,
+        body: idem.cached.responseBody,
+        replayed: true as const,
+        fullVoucher: null,
+      };
+    }
 
-  const paymentId = await db.transaction(async (tx) => {
     const supRes = await tx.execute(
       sql`SELECT id, name, current_payable FROM suppliers WHERE id = ${input.supplierId} FOR UPDATE`,
     );
@@ -286,28 +296,29 @@ export async function createMultiReceiveSupplierPayment(
       })
       .where(eq(suppliers.id, input.supplierId));
 
-    return createdPaymentId;
+    const fullVoucher = await getSupplierPaymentById(createdPaymentId, tx);
+    const responseEnvelope = { success: true, data: fullVoucher };
+    await completeIdempotencyInTx(tx, idem.recordId!, 201, responseEnvelope);
+
+    return {
+      statusCode: 201,
+      body: responseEnvelope,
+      replayed: false as const,
+      fullVoucher,
+    };
   });
 
-  const fullVoucher = await getSupplierPaymentById(paymentId);
-  const responseEnvelope = { success: true, data: fullVoucher };
+  if (txResult.replayed) {
+    return { statusCode: txResult.statusCode, body: txResult.body, replayed: true };
+  }
 
-  await db.insert(idempotencyKeys).values({
-    userId: req.auth!.userId,
-    key: idem.key,
-    method: req.method.toUpperCase(),
-    path: req.baseUrl + req.path,
-    requestHash: idem.requestHash,
-    statusCode: 201,
-    responseBody: responseEnvelope,
-    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-  });
+  const fullVoucher = txResult.fullVoucher!;
 
   await recordAuditLog({
     actorId: req.auth!.userId,
     action: "SUPPLIER_PAYMENT_CREATED",
     entityType: "supplier_payment",
-    entityId: paymentId,
+    entityId: fullVoucher.id,
     afterState: {
       voucherNo: fullVoucher.voucherNo,
       supplierId: input.supplierId,
@@ -317,7 +328,7 @@ export async function createMultiReceiveSupplierPayment(
     req,
   });
 
-  return { statusCode: 201, body: responseEnvelope, replayed: false };
+  return { statusCode: 201, body: txResult.body, replayed: false };
 }
 
 export async function voidSupplierPayment(

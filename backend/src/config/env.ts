@@ -58,6 +58,13 @@ if (data.COOKIE_SAME_SITE === "none" && !data.COOKIE_SECURE) {
   process.exit(1);
 }
 
+if (data.STORAGE_DRIVER === "s3") {
+  console.error(
+    "CONFIGURATION ERROR: STORAGE_DRIVER=s3 is not implemented yet. Use STORAGE_DRIVER=local.",
+  );
+  process.exit(1);
+}
+
 export const env = {
   ...data,
   isProduction: data.NODE_ENV === "production",

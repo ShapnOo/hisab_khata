@@ -283,6 +283,8 @@ export function AppTopbar({
             type="button"
             onClick={() => setIsNotifOpen((v) => !v)}
             aria-label="Notifications"
+            aria-expanded={isNotifOpen}
+            aria-haspopup="menu"
             className="relative size-9 grid place-items-center rounded-lg hover:bg-muted text-foreground/80 hover:text-foreground transition-colors duration-200"
           >
             <Bell className="size-4.5" />
@@ -309,6 +311,8 @@ export function AppTopbar({
           <button
             type="button"
             onClick={() => setIsProfileOpen((v) => !v)}
+            aria-expanded={isProfileOpen}
+            aria-haspopup="menu"
             className="flex items-center gap-3 hover:opacity-85 transition-opacity text-left focus:outline-none"
           >
             <div className="text-right hidden sm:block">

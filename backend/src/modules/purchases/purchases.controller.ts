@@ -8,6 +8,7 @@ import type {
 import {
   addAttachmentsToPurchase,
   createPurchaseWithStockIn,
+  deletePurchaseAttachment,
   getPurchaseAttachmentBinary,
   getPurchaseById,
   listPurchases,
@@ -36,8 +37,20 @@ export async function createPurchaseHandler(req: Request, res: Response): Promis
 export async function addPurchaseAttachmentsHandler(req: Request, res: Response): Promise<void> {
   const { purchaseId } = req.params as unknown as { purchaseId: string };
   const files = Array.isArray(req.files) ? (req.files as Express.Multer.File[]) : [];
-  const inserted = await addAttachmentsToPurchase(purchaseId, files, req);
-  sendSuccess(res, inserted, 201);
+  const result = await addAttachmentsToPurchase(purchaseId, files, req);
+  res.status(result.statusCode).json(result.body);
+}
+
+export async function deletePurchaseAttachmentHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const { purchaseId, attachmentId } = req.params as unknown as {
+    purchaseId: string;
+    attachmentId: string;
+  };
+  await deletePurchaseAttachment(purchaseId, attachmentId, req);
+  sendSuccess(res, { deleted: true });
 }
 
 export async function downloadPurchaseAttachmentHandler(

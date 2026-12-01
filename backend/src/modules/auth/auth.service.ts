@@ -24,6 +24,8 @@ import type { ChangePasswordInput, LoginInput } from "./auth.schema.js";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
+const DUMMY_PASSWORD_HASH =
+  "$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export interface AuthTokenBundle {
   user: {
@@ -72,6 +74,7 @@ export async function loginWithPassword(
   const user = rows[0];
 
   if (!user) {
+    await verifyPassword(DUMMY_PASSWORD_HASH, input.password).catch(() => false);
     await recordAuditLog({
       action: "AUTH_LOGIN_FAILED",
       entityType: "auth",

@@ -145,38 +145,37 @@ export function DatePicker({
 
   return (
     <div ref={containerRef} className={cn("relative", className)}>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={toggleOpen}
-        aria-label={ariaLabel ?? placeholder}
-        className={cn(
-          "w-full h-9.5 px-3 rounded-lg border border-input bg-background text-left text-xs font-medium flex items-center justify-between gap-2 outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 disabled:opacity-55 transition",
-          open && "border-primary ring-3 ring-primary/15",
-        )}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <CalendarIcon className="size-3.5 text-muted-foreground shrink-0" />
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {value ? formatReadableDate(value) : placeholder}
-          </span>
-        </div>
+      <div className="relative flex items-center">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={toggleOpen}
+          aria-label={ariaLabel ?? placeholder}
+          className={cn(
+            "w-full h-9.5 px-3 rounded-lg border border-input bg-background text-left text-xs font-medium flex items-center justify-between gap-2 outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 disabled:opacity-55 transition",
+            clearable && value && !disabled && "pr-9",
+            open && "border-primary ring-3 ring-primary/15",
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CalendarIcon className="size-3.5 text-muted-foreground shrink-0" />
+            <span className={cn("truncate", !value && "text-muted-foreground")}>
+              {value ? formatReadableDate(value) : placeholder}
+            </span>
+          </div>
+        </button>
 
         {clearable && value && !disabled && (
-          <span
-            role="button"
-            tabIndex={-1}
+          <button
+            type="button"
             aria-label="Clear date"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange("");
-            }}
-            className="size-5 rounded grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
+            onClick={() => onChange("")}
+            className="absolute right-2 size-5 rounded grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
           >
             <X className="size-3" />
-          </span>
+          </button>
         )}
-      </button>
+      </div>
 
       {open && (
         <div

@@ -1,4 +1,5 @@
-import { pgTable, uuid, varchar, text, jsonb, inet, timestamp, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, uuid, varchar, text, jsonb, inet, timestamp, index, check } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
 export const auditLogs = pgTable(
@@ -21,6 +22,8 @@ export const auditLogs = pgTable(
   (table) => [
     index("idx_audit_logs_actor_id").on(table.actorId),
     index("idx_audit_logs_action").on(table.action),
+    index("idx_audit_logs_entity").on(table.entityType, table.entityId),
     index("idx_audit_logs_created_at").on(table.createdAt),
+    check("chk_audit_logs_severity", sql`${table.severity} IN ('INFO', 'WARN', 'CRITICAL')`),
   ],
 );

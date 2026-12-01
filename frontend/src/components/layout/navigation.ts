@@ -167,5 +167,3 @@ export function getSearchableMenus(): SearchableMenuEntry[] {
   }
   return list;
 }
-
-export { Truck, Receipt, Wallet, FileSearch };

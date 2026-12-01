@@ -10,7 +10,6 @@ import {
 import { dec, toMoneyString, toQtyString } from "../../common/utils/decimal.js";
 import { buildPaginationMeta } from "../../common/utils/pagination.js";
 import {
-  idempotencyKeys,
   products,
   purchaseAttachments,
   purchaseItems,
@@ -27,7 +26,10 @@ import {
   readPrivateFile,
   savePrivateFile,
 } from "../../infrastructure/storage/localStorage.provider.js";
-import { findIdempotencyReplay } from "../../middleware/idempotency.js";
+import {
+  claimIdempotencyInTx,
+  completeIdempotencyInTx,
+} from "../../middleware/idempotency.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreatePurchaseInput,
@@ -108,8 +110,11 @@ export async function listPurchases(query: ListPurchasesQuery) {
   };
 }
 
-export async function getPurchaseById(purchaseId: string) {
-  const rows = await db
+export async function getPurchaseById(
+  purchaseId: string,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  const rows = await executor
     .select({
       id: purchases.id,
       purchaseNo: purchases.purchaseNo,
@@ -144,7 +149,7 @@ export async function getPurchaseById(purchaseId: string) {
   }
 
   const [items, attachments, payments] = await Promise.all([
-    db
+    executor
       .select({
         id: purchaseItems.id,
         productId: purchaseItems.productId,
@@ -160,7 +165,7 @@ export async function getPurchaseById(purchaseId: string) {
       .from(purchaseItems)
       .innerJoin(products, eq(purchaseItems.productId, products.id))
       .where(eq(purchaseItems.purchaseId, purchaseId)),
-    db
+    executor
       .select({
         id: purchaseAttachments.id,
         originalFilename: purchaseAttachments.originalFilename,
@@ -171,7 +176,7 @@ export async function getPurchaseById(purchaseId: string) {
       .from(purchaseAttachments)
       .where(eq(purchaseAttachments.purchaseId, purchaseId))
       .orderBy(asc(purchaseAttachments.createdAt)),
-    db
+    executor
       .select({
         allocationId: supplierPaymentAllocations.id,
         paymentId: supplierPayments.id,
@@ -203,17 +208,12 @@ export async function createPurchaseWithStockIn(
   files: Express.Multer.File[],
   req: Request,
 ) {
-  const idem = await findIdempotencyReplay(req);
-  if (idem.cached) {
-    return { statusCode: idem.cached.statusCode, body: idem.cached.responseBody, replayed: true };
-  }
-
   // 1. Validate & sanitize attachments BEFORE opening DB transaction
   const sanitizedFiles = await Promise.all(
     files.map((file) => validateAndSanitizeAttachment(file.buffer, file.originalname)),
   );
 
-  // 2. Write sanitized files outside webroot; roll back on DB failure
+  // 2. Write sanitized files outside webroot; roll back on DB failure or replay
   const storedFiles: Array<{
     originalFilename: string;
     mimeType: string;
@@ -234,7 +234,17 @@ export async function createPurchaseWithStockIn(
       });
     }
 
-    const createdId = await db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
+      const idem = await claimIdempotencyInTx(tx, req);
+      if (idem.cached) {
+        return {
+          statusCode: idem.cached.statusCode,
+          body: idem.cached.responseBody,
+          replayed: true as const,
+          fullPurchase: null,
+        };
+      }
+
       // Lock supplier row
       const supplierRes = await tx.execute(
         sql`SELECT id, current_payable FROM suppliers WHERE id = ${input.supplierId} FOR UPDATE`,
@@ -447,28 +457,32 @@ export async function createPurchaseWithStockIn(
           .where(eq(suppliers.id, input.supplierId));
       }
 
-      return purchaseId;
+      const fullPurchase = await getPurchaseById(purchaseId, tx);
+      const responseEnvelope = { success: true, data: fullPurchase };
+      await completeIdempotencyInTx(tx, idem.recordId!, 201, responseEnvelope);
+
+      return {
+        statusCode: 201,
+        body: responseEnvelope,
+        replayed: false as const,
+        fullPurchase,
+      };
     });
 
-    const fullPurchase = await getPurchaseById(createdId);
-    const responseEnvelope = { success: true, data: fullPurchase };
+    if (txResult.replayed) {
+      for (const f of storedFiles) {
+        await deletePrivateFileQuietly(f.storageKey);
+      }
+      return { statusCode: txResult.statusCode, body: txResult.body, replayed: true };
+    }
 
-    await db.insert(idempotencyKeys).values({
-      userId: req.auth!.userId,
-      key: idem.key,
-      method: req.method.toUpperCase(),
-      path: req.baseUrl + req.path,
-      requestHash: idem.requestHash,
-      statusCode: 201,
-      responseBody: responseEnvelope,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    });
+    const fullPurchase = txResult.fullPurchase!;
 
     await recordAuditLog({
       actorId: req.auth!.userId,
       action: "PURCHASE_STOCK_IN_CREATED",
       entityType: "purchase",
-      entityId: createdId,
+      entityId: fullPurchase.id,
       afterState: {
         purchaseNo: fullPurchase.purchaseNo,
         supplierId: input.supplierId,
@@ -480,7 +494,7 @@ export async function createPurchaseWithStockIn(
       req,
     });
 
-    return { statusCode: 201, body: responseEnvelope, replayed: false };
+    return { statusCode: 201, body: txResult.body, replayed: false };
   } catch (err) {
     for (const f of storedFiles) {
       await deletePrivateFileQuietly(f.storageKey);
@@ -488,6 +502,8 @@ export async function createPurchaseWithStockIn(
     throw err;
   }
 }
+
+const MAX_ATTACHMENTS_PER_PURCHASE = 5;
 
 export async function addAttachmentsToPurchase(
   purchaseId: string,
@@ -506,6 +522,18 @@ export async function addAttachmentsToPurchase(
 
   if (purchaseRows.length === 0) {
     throw new NotFoundError("Purchase receive not found", "PURCHASE_NOT_FOUND");
+  }
+
+  const existingCountRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(purchaseAttachments)
+    .where(eq(purchaseAttachments.purchaseId, purchaseId));
+  const existingCount = existingCountRows[0]?.count ?? 0;
+  if (existingCount + files.length > MAX_ATTACHMENTS_PER_PURCHASE) {
+    throw new BadRequestError(
+      `A purchase can have at most ${MAX_ATTACHMENTS_PER_PURCHASE} attachments`,
+      "TOO_MANY_ATTACHMENTS",
+    );
   }
 
   const sanitizedFiles = await Promise.all(
@@ -532,43 +560,117 @@ export async function addAttachmentsToPurchase(
       });
     }
 
-    const inserted = await db
-      .insert(purchaseAttachments)
-      .values(
-        storedFiles.map((f) => ({
-          purchaseId,
-          originalFilename: f.originalFilename,
-          storageKey: f.storageKey,
-          mimeType: f.mimeType,
-          fileSizeBytes: f.sizeBytes,
-          sha256Checksum: f.sha256Checksum,
-          uploadedBy: req.auth!.userId,
-        })),
-      )
-      .returning({
-        id: purchaseAttachments.id,
-        originalFilename: purchaseAttachments.originalFilename,
-        mimeType: purchaseAttachments.mimeType,
-        fileSizeBytes: purchaseAttachments.fileSizeBytes,
-        createdAt: purchaseAttachments.createdAt,
+    const txResult = await db.transaction(async (tx) => {
+      const claim = await claimIdempotencyInTx(tx, req);
+      if (claim.cached) {
+        return {
+          replay: true as const,
+          statusCode: claim.cached.statusCode,
+          body: claim.cached.responseBody,
+        };
+      }
+
+      const inserted = await tx
+        .insert(purchaseAttachments)
+        .values(
+          storedFiles.map((f) => ({
+            purchaseId,
+            originalFilename: f.originalFilename,
+            storageKey: f.storageKey,
+            mimeType: f.mimeType,
+            fileSizeBytes: f.sizeBytes,
+            sha256Checksum: f.sha256Checksum,
+            uploadedBy: req.auth!.userId,
+          })),
+        )
+        .returning({
+          id: purchaseAttachments.id,
+          originalFilename: purchaseAttachments.originalFilename,
+          mimeType: purchaseAttachments.mimeType,
+          fileSizeBytes: purchaseAttachments.fileSizeBytes,
+          createdAt: purchaseAttachments.createdAt,
+        });
+
+      await recordAuditLog({
+        actorId: req.auth!.userId,
+        action: "PURCHASE_ATTACHMENTS_ADDED",
+        entityType: "purchase",
+        entityId: purchaseId,
+        afterState: { count: inserted.length },
+        req,
       });
 
-    await recordAuditLog({
-      actorId: req.auth!.userId,
-      action: "PURCHASE_ATTACHMENTS_ADDED",
-      entityType: "purchase",
-      entityId: purchaseId,
-      afterState: { count: inserted.length },
-      req,
+      const responseBody = {
+        success: true,
+        data: inserted,
+        meta: { requestId: req.requestId },
+      };
+      if (claim.recordId) {
+        await completeIdempotencyInTx(tx, claim.recordId, 201, responseBody);
+      }
+      return { replay: false as const, statusCode: 201, body: responseBody };
     });
 
-    return inserted;
+    if (txResult.replay) {
+      for (const f of storedFiles) {
+        await deletePrivateFileQuietly(f.storageKey);
+      }
+    }
+
+    return { statusCode: txResult.statusCode, body: txResult.body };
   } catch (err) {
     for (const f of storedFiles) {
       await deletePrivateFileQuietly(f.storageKey);
     }
     throw err;
   }
+}
+
+export async function deletePurchaseAttachment(
+  purchaseId: string,
+  attachmentId: string,
+  req: Request,
+) {
+  const rows = await db
+    .select()
+    .from(purchaseAttachments)
+    .where(
+      and(
+        eq(purchaseAttachments.id, attachmentId),
+        eq(purchaseAttachments.purchaseId, purchaseId),
+      ),
+    )
+    .limit(1);
+
+  const att = rows[0];
+  if (!att) {
+    throw new NotFoundError("Attachment not found", "ATTACHMENT_NOT_FOUND");
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(purchaseAttachments)
+      .where(
+        and(
+          eq(purchaseAttachments.id, attachmentId),
+          eq(purchaseAttachments.purchaseId, purchaseId),
+        ),
+      );
+
+    await recordAuditLog({
+      actorId: req.auth!.userId,
+      action: "PURCHASE_ATTACHMENT_DELETED",
+      entityType: "purchase",
+      entityId: purchaseId,
+      beforeState: {
+        attachmentId,
+        originalFilename: att.originalFilename,
+      },
+      req,
+    });
+  });
+
+  await deletePrivateFileQuietly(att.storageKey);
 }
 
 export async function getPurchaseAttachmentBinary(purchaseId: string, attachmentId: string) {
@@ -637,20 +739,32 @@ export async function voidPurchaseReceive(
       .where(eq(purchaseItems.purchaseId, purchaseId));
 
     const uniqueProductIds = Array.from(new Set(items.map((i) => i.productId))).sort();
-    const lockedProductsRes = await tx.execute(
-      sql`SELECT id, name, current_stock FROM products WHERE id IN (${sql.join(
-        uniqueProductIds.map((id) => sql`${id}`),
-        sql`, `,
-      )}) ORDER BY id FOR UPDATE`,
-    );
+    const lockedProductsRes =
+      uniqueProductIds.length > 0
+        ? await tx.execute(
+            sql`SELECT id, name, current_stock, weighted_avg_cost FROM products WHERE id IN (${sql.join(
+              uniqueProductIds.map((id) => sql`${id}`),
+              sql`, `,
+            )}) ORDER BY id FOR UPDATE`,
+          )
+        : { rows: [] };
 
     const stockMap = new Map<string, ReturnType<typeof dec>>();
-    for (const row of lockedProductsRes.rows as Array<{ id: string; current_stock: string }>) {
+    const avgCostMap = new Map<string, ReturnType<typeof dec>>();
+    for (const row of lockedProductsRes.rows as Array<{
+      id: string;
+      current_stock: string;
+      weighted_avg_cost: string;
+    }>) {
       stockMap.set(row.id, dec(row.current_stock));
+      avgCostMap.set(row.id, dec(row.weighted_avg_cost));
     }
+
+    const stockMovementValues: Array<typeof stockMovements.$inferInsert> = [];
 
     for (const item of items) {
       const current = stockMap.get(item.productId) ?? dec(0);
+      const currentAvg = avgCostMap.get(item.productId) ?? dec(0);
       const qty = dec(item.qty);
       if (current.lessThan(qty)) {
         throw new ConflictError(
@@ -659,14 +773,27 @@ export async function voidPurchaseReceive(
         );
       }
       const nextStock = current.minus(qty);
+      const prevTotalValue = current.mul(currentAvg);
+      const voidedValue = qty.mul(dec(item.unitCost));
+      const nextTotalValue = prevTotalValue.minus(voidedValue);
+      const nextAvgCost =
+        nextStock.greaterThan(0) && nextTotalValue.greaterThan(0)
+          ? nextTotalValue.div(nextStock).toDecimalPlaces(2)
+          : dec(0);
+
       stockMap.set(item.productId, nextStock);
+      avgCostMap.set(item.productId, nextAvgCost);
 
       await tx
         .update(products)
-        .set({ currentStock: toQtyString(nextStock), updatedAt: new Date() })
+        .set({
+          currentStock: toQtyString(nextStock),
+          weightedAvgCost: toMoneyString(nextAvgCost),
+          updatedAt: new Date(),
+        })
         .where(eq(products.id, item.productId));
 
-      await tx.insert(stockMovements).values({
+      stockMovementValues.push({
         productId: item.productId,
         movementType: "PURCHASE_VOID_OUT",
         qtyDelta: toQtyString(qty.negated()),
@@ -677,6 +804,10 @@ export async function voidPurchaseReceive(
         notes: `Voided receive ${purchase.purchase_no}: ${input.reason}`,
         createdBy: req.auth!.userId,
       });
+    }
+
+    if (stockMovementValues.length > 0) {
+      await tx.insert(stockMovements).values(stockMovementValues);
     }
 
     const supRes = await tx.execute(

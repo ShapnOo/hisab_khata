@@ -6,6 +6,7 @@ import { corsOptions } from "./config/cors.js";
 import { env } from "./config/env.js";
 import { httpLogger } from "./config/logger.js";
 import { generateOpenApiDocument } from "./config/swagger.js";
+import { authenticateMiddleware } from "./middleware/authenticate.js";
 import { csrfGuardMiddleware } from "./middleware/csrfGuard.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { globalRateLimitMiddleware } from "./middleware/rateLimiter.js";
@@ -64,14 +65,16 @@ export function createApp() {
   app.use("/api/v1/stock-movements", stockMovementsRouter);
   app.use("/api/v1/audit-logs", auditLogsRouter);
 
-  // OpenAPI / Swagger UI (disabled by default in production)
+  // OpenAPI / Swagger UI (disabled by default in production; authenticated if enabled)
   if (env.ENABLE_SWAGGER) {
     const openApiDoc = generateOpenApiDocument();
-    app.get("/api-docs.json", (_req, res) => {
+    const docsAuth = env.isProduction ? [authenticateMiddleware] : [];
+    app.get("/api-docs.json", ...docsAuth, (_req, res) => {
       res.json(openApiDoc);
     });
     app.use(
       "/api-docs",
+      ...docsAuth,
       swaggerCspOverrideMiddleware(),
       swaggerUi.serve,
       swaggerUi.setup(openApiDoc, {

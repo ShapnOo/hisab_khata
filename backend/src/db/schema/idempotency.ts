@@ -6,6 +6,7 @@ import {
   jsonb,
   timestamp,
   uniqueIndex,
+  index,
 } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
@@ -32,5 +33,6 @@ export const idempotencyKeys = pgTable(
       table.method,
       table.path,
     ),
+    index("idx_idempotency_expires_at").on(table.expiresAt),
   ],
 );

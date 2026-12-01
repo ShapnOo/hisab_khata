@@ -47,6 +47,9 @@ export const purchases = pgTable(
   (table) => [
     index("idx_purchases_supplier_id").on(table.supplierId),
     index("idx_purchases_date").on(table.purchaseDate),
+    index("idx_purchases_created_at").on(table.createdAt),
+    index("idx_purchases_created_by").on(table.createdBy),
+    index("idx_purchases_payment_status").on(table.paymentStatus),
     index("idx_purchases_status").on(table.status),
     check("chk_purchases_total_nonneg", sql`${table.totalAmount} >= 0`),
     check("chk_purchases_other_cost_nonneg", sql`${table.otherCostAmount} >= 0`),

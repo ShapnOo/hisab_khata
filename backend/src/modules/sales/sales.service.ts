@@ -15,14 +15,18 @@ import {
   customerPaymentAllocations,
   customerPayments,
   customers,
-  idempotencyKeys,
   products,
   saleItems,
+  saleReturnItems,
+  saleReturns,
   sales,
   stockMovements,
   users,
 } from "../../db/schema/index.js";
-import { findIdempotencyReplay } from "../../middleware/idempotency.js";
+import {
+  claimIdempotencyInTx,
+  completeIdempotencyInTx,
+} from "../../middleware/idempotency.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
 import type {
   CreateSaleInput,
@@ -109,8 +113,12 @@ export async function listSales(query: ListSalesQuery, canViewProfit: boolean) {
   };
 }
 
-export async function getSaleById(saleId: string, canViewProfit: boolean) {
-  const rows = await db
+export async function getSaleById(
+  saleId: string,
+  canViewProfit: boolean,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  const rows = await executor
     .select({
       id: sales.id,
       invoiceNo: sales.invoiceNo,
@@ -146,7 +154,7 @@ export async function getSaleById(saleId: string, canViewProfit: boolean) {
   }
 
   const [items, payments] = await Promise.all([
-    db
+    executor
       .select({
         id: saleItems.id,
         productId: saleItems.productId,
@@ -170,7 +178,7 @@ export async function getSaleById(saleId: string, canViewProfit: boolean) {
       .from(saleItems)
       .innerJoin(products, eq(saleItems.productId, products.id))
       .where(eq(saleItems.saleId, saleId)),
-    db
+    executor
       .select({
         allocationId: customerPaymentAllocations.id,
         paymentId: customerPayments.id,
@@ -197,20 +205,30 @@ export async function getSaleById(saleId: string, canViewProfit: boolean) {
 }
 
 export async function createDualModeSale(input: CreateSaleInput, req: Request) {
-  const idem = await findIdempotencyReplay(req);
-  if (idem.cached) {
-    return { statusCode: idem.cached.statusCode, body: idem.cached.responseBody, replayed: true };
-  }
-
   const canViewProfit =
     req.auth?.permissions.has(PERMISSIONS.REPORTS_VIEW_PROFIT) ||
     req.auth?.permissions.has(PERMISSIONS.INVENTORY_VIEW_COST) ||
     false;
 
+  const canBypassMinPrice =
+    req.auth?.permissions.has(PERMISSIONS.REPORTS_VIEW_PROFIT) ||
+    req.auth?.permissions.has(PERMISSIONS.SALES_VOID) ||
+    false;
+
   const hasCreditOverridePerm =
     req.auth?.permissions.has(PERMISSIONS.SALES_OVERRIDE_CREDIT_LIMIT) ?? false;
 
-  const createdId = await db.transaction(async (tx) => {
+  const txResult = await db.transaction(async (tx) => {
+    const idem = await claimIdempotencyInTx(tx, req);
+    if (idem.cached) {
+      return {
+        statusCode: idem.cached.statusCode,
+        body: idem.cached.responseBody,
+        replayed: true as const,
+        fullSale: null,
+      };
+    }
+
     // 1. Lock customer row
     const custRes = await tx.execute(
       sql`SELECT id, name, current_due, credit_limit, is_walk_in, is_active FROM customers WHERE id = ${input.customerId} FOR UPDATE`,
@@ -236,7 +254,7 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
     // 2. Lock unique products in deterministic sorted UUID order
     const uniqueProductIds = Array.from(new Set(input.items.map((i) => i.productId))).sort();
     const lockedProductsRes = await tx.execute(
-      sql`SELECT id, name, current_stock, weighted_avg_cost, suggested_single_price, suggested_bulk_price FROM products WHERE id IN (${sql.join(
+      sql`SELECT id, name, current_stock, weighted_avg_cost, suggested_single_price, suggested_bulk_price, min_single_price, min_bulk_price FROM products WHERE id IN (${sql.join(
         uniqueProductIds.map((id) => sql`${id}`),
         sql`, `,
       )}) AND deleted_at IS NULL ORDER BY id FOR UPDATE`,
@@ -251,6 +269,8 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
         avgCost: ReturnType<typeof dec>;
         singleSuggested: ReturnType<typeof dec>;
         bulkSuggested: ReturnType<typeof dec>;
+        minSingle: ReturnType<typeof dec> | null;
+        minBulk: ReturnType<typeof dec> | null;
       }
     >();
 
@@ -261,6 +281,8 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
       weighted_avg_cost: string;
       suggested_single_price: string;
       suggested_bulk_price: string;
+      min_single_price: string | null;
+      min_bulk_price: string | null;
     }>) {
       productStateMap.set(row.id, {
         id: row.id,
@@ -269,6 +291,8 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
         avgCost: dec(row.weighted_avg_cost),
         singleSuggested: dec(row.suggested_single_price),
         bulkSuggested: dec(row.suggested_bulk_price),
+        minSingle: row.min_single_price !== null ? dec(row.min_single_price) : null,
+        minBulk: row.min_bulk_price !== null ? dec(row.min_bulk_price) : null,
       });
     }
 
@@ -289,6 +313,13 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
       }
 
       const unitPriceDec = dec(item.unitPrice).toDecimalPlaces(2);
+      const minAllowed = item.saleMode === "BULK" ? state.minBulk : state.minSingle;
+      if (!canBypassMinPrice && minAllowed !== null && unitPriceDec.lessThan(minAllowed)) {
+        throw new BadRequestError(
+          `Unit price (${toMoneyString(unitPriceDec)}) for "${state.name}" is below minimum allowed price (${toMoneyString(minAllowed)})`,
+          "PRICE_BELOW_MINIMUM",
+        );
+      }
       const suggestedDec =
         item.saleMode === "BULK" ? state.bulkSuggested : state.singleSuggested;
       const lineTotalDec = qtyDec.mul(unitPriceDec).toDecimalPlaces(2);
@@ -456,28 +487,29 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
       });
     }
 
-    return saleId;
+    const fullSale = await getSaleById(saleId, canViewProfit, tx);
+    const responseEnvelope = { success: true, data: fullSale };
+    await completeIdempotencyInTx(tx, idem.recordId!, 201, responseEnvelope);
+
+    return {
+      statusCode: 201,
+      body: responseEnvelope,
+      replayed: false as const,
+      fullSale,
+    };
   });
 
-  const fullSale = await getSaleById(createdId, canViewProfit);
-  const responseEnvelope = { success: true, data: fullSale };
+  if (txResult.replayed) {
+    return { statusCode: txResult.statusCode, body: txResult.body, replayed: true };
+  }
 
-  await db.insert(idempotencyKeys).values({
-    userId: req.auth!.userId,
-    key: idem.key,
-    method: req.method.toUpperCase(),
-    path: req.baseUrl + req.path,
-    requestHash: idem.requestHash,
-    statusCode: 201,
-    responseBody: responseEnvelope,
-    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-  });
+  const fullSale = txResult.fullSale!;
 
   await recordAuditLog({
     actorId: req.auth!.userId,
     action: "SALE_CREATED",
     entityType: "sale",
-    entityId: createdId,
+    entityId: fullSale.id,
     afterState: {
       invoiceNo: fullSale.invoiceNo,
       customerId: input.customerId,
@@ -490,7 +522,7 @@ export async function createDualModeSale(input: CreateSaleInput, req: Request) {
     req,
   });
 
-  return { statusCode: 201, body: responseEnvelope, replayed: false };
+  return { statusCode: 201, body: txResult.body, replayed: false };
 }
 
 export async function voidSale(saleId: string, input: VoidSaleInput, req: Request) {
@@ -708,7 +740,51 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
     }
 
     let remainingSubtotal = dec(0);
-    const returnedLog: Array<{ productId: string; qty: string; amount: string }> = [];
+    let totalReturnAmountDec = dec(0);
+    const returnedLog: Array<{
+      saleItemId: string;
+      productId: string;
+      qty: string;
+      unitPrice: string;
+      amount: string;
+    }> = [];
+
+    for (const item of items) {
+      const retQty = returnMap.get(item.id) ?? dec(0);
+      const soldQty = dec(item.qty);
+      const unitPrice = dec(item.unitPrice);
+      const remQty = soldQty.minus(retQty);
+
+      if (retQty.greaterThan(0)) {
+        const retAmt = retQty.mul(unitPrice).toDecimalPlaces(2);
+        totalReturnAmountDec = totalReturnAmountDec.plus(retAmt);
+        returnedLog.push({
+          saleItemId: item.id,
+          productId: item.productId,
+          qty: toQtyString(retQty),
+          unitPrice: toMoneyString(unitPrice),
+          amount: toMoneyString(retAmt),
+        });
+      }
+
+      if (remQty.greaterThan(0)) {
+        remainingSubtotal = remainingSubtotal.plus(remQty.mul(unitPrice).toDecimalPlaces(2));
+      }
+    }
+
+    const isFullReturn = remainingSubtotal.lessThanOrEqualTo(0);
+    if (isFullReturn && !req.auth?.permissions.has(PERMISSIONS.SALES_VOID)) {
+      throw new ForbiddenError(
+        "Full invoice return voids the invoice and requires sales:void permission",
+        "INSUFFICIENT_PERMISSIONS",
+      );
+    }
+
+    const oldTotal = dec(sale.total_amount);
+    const oldPaid = dec(sale.paid_amount);
+    const oldDue = dec(sale.due_amount);
+
+    const movementBatch: Array<typeof stockMovements.$inferInsert> = [];
 
     for (const item of items) {
       const retQty = returnMap.get(item.id) ?? dec(0);
@@ -725,7 +801,7 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
           .set({ currentStock: toQtyString(nextStock), updatedAt: new Date() })
           .where(eq(products.id, item.productId));
 
-        await tx.insert(stockMovements).values({
+        movementBatch.push({
           productId: item.productId,
           movementType: "SALE_VOID_IN",
           qtyDelta: toQtyString(retQty),
@@ -736,38 +812,33 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
           notes: `Return on ${sale.invoice_no}: ${input.reason}`,
           createdBy: req.auth!.userId,
         });
-
-        returnedLog.push({
-          productId: item.productId,
-          qty: toQtyString(retQty),
-          amount: toMoneyString(retQty.mul(unitPrice)),
-        });
       }
 
-      const remQty = soldQty.minus(retQty);
-      if (remQty.greaterThan(0)) {
-        const remLineTotal = remQty.mul(unitPrice).toDecimalPlaces(2);
-        remainingSubtotal = remainingSubtotal.plus(remLineTotal);
-        if (retQty.greaterThan(0)) {
-          await tx
-            .update(saleItems)
-            .set({
-              qty: toQtyString(remQty),
-              lineTotal: toMoneyString(remLineTotal),
-            })
-            .where(eq(saleItems.id, item.id));
+      if (!isFullReturn) {
+        const remQty = soldQty.minus(retQty);
+        if (remQty.greaterThan(0)) {
+          if (retQty.greaterThan(0)) {
+            const remLineTotal = remQty.mul(unitPrice).toDecimalPlaces(2);
+            await tx
+              .update(saleItems)
+              .set({
+                qty: toQtyString(remQty),
+                lineTotal: toMoneyString(remLineTotal),
+              })
+              .where(eq(saleItems.id, item.id));
+          }
+        } else {
+          await tx.delete(saleItems).where(eq(saleItems.id, item.id));
         }
-      } else {
-        await tx.delete(saleItems).where(eq(saleItems.id, item.id));
       }
     }
 
-    const oldTotal = dec(sale.total_amount);
-    const oldPaid = dec(sale.paid_amount);
-    const oldDue = dec(sale.due_amount);
+    if (movementBatch.length > 0) {
+      await tx.insert(stockMovements).values(movementBatch);
+    }
 
-    if (remainingSubtotal.lessThanOrEqualTo(0)) {
-      // Full return -> void invoice and reverse Baki/1:1 receipt
+    if (isFullReturn) {
+      // Full return -> check multi-invoice payments, preserve sale_items, void invoice & 1:1 receipt
       const linkedAllocs = await tx
         .select({
           paymentId: customerPayments.id,
@@ -789,17 +860,21 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
         );
 
       for (const alloc of linkedAllocs) {
-        if (alloc.allocCount === 1 && !dec(alloc.paymentAmount).greaterThan(dec(alloc.allocatedAmount))) {
-          await tx
-            .update(customerPayments)
-            .set({
-              status: "VOIDED",
-              voidedAt: new Date(),
-              voidedBy: req.auth!.userId,
-              voidReason: `Full return on ${sale.invoice_no}: ${input.reason}`,
-            })
-            .where(eq(customerPayments.id, alloc.paymentId));
+        if (alloc.allocCount > 1 || dec(alloc.paymentAmount).greaterThan(dec(alloc.allocatedAmount))) {
+          throw new ConflictError(
+            `Void multi-invoice Baki receipt ${alloc.receiptNo} first before full return`,
+            "HAS_MULTI_INVOICE_PAYMENT",
+          );
         }
+        await tx
+          .update(customerPayments)
+          .set({
+            status: "VOIDED",
+            voidedAt: new Date(),
+            voidedBy: req.auth!.userId,
+            voidReason: `Full return on ${sale.invoice_no}: ${input.reason}`,
+          })
+          .where(eq(customerPayments.id, alloc.paymentId));
       }
 
       if (oldDue.greaterThan(0)) {
@@ -828,6 +903,32 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
         })
         .where(eq(sales.id, saleId));
 
+      const [retHeader] = await tx
+        .insert(saleReturns)
+        .values({
+          returnNo: generateDocNo("RET"),
+          saleId,
+          customerId: sale.customer_id,
+          totalReturnAmount: toMoneyString(totalReturnAmountDec),
+          dueReducedAmount: toMoneyString(oldDue),
+          cashRefundAmount: toMoneyString(oldPaid),
+          isFullReturn: true,
+          reason: input.reason,
+          createdBy: req.auth!.userId,
+        })
+        .returning({ id: saleReturns.id });
+
+      await tx.insert(saleReturnItems).values(
+        returnedLog.map((rl) => ({
+          saleReturnId: retHeader!.id,
+          saleItemId: rl.saleItemId,
+          productId: rl.productId,
+          returnQty: rl.qty,
+          unitPriceSnapshot: rl.unitPrice,
+          returnAmount: rl.amount,
+        })),
+      );
+
       auditSummary = {
         fullReturn: true,
         returnedItems: returnedLog,
@@ -835,7 +936,7 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
         cashRefunded: toMoneyString(oldPaid),
       };
     } else {
-      // Partial return -> recalculate invoice totals & reduce customer Baki
+      // Partial return -> recalculate invoice totals, reduce customer Baki, & reconcile 1:1 receipt if cash refunded
       const oldDiscount = dec(sale.discount_amount);
       const nextDiscount = oldDiscount.greaterThan(remainingSubtotal)
         ? remainingSubtotal
@@ -868,6 +969,62 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
           .where(eq(customers.id, sale.customer_id));
       }
 
+      if (cashRefund.greaterThan(0)) {
+        const linkedAllocs = await tx
+          .select({
+            allocationId: customerPaymentAllocations.id,
+            paymentId: customerPayments.id,
+            paymentAmount: customerPayments.amount,
+            allocatedAmount: customerPaymentAllocations.allocatedAmount,
+            allocCount: sql<number>`(SELECT count(*)::int FROM customer_payment_allocations cpa WHERE cpa.customer_payment_id = ${customerPayments.id})`,
+          })
+          .from(customerPaymentAllocations)
+          .innerJoin(
+            customerPayments,
+            eq(customerPaymentAllocations.customerPaymentId, customerPayments.id),
+          )
+          .where(
+            and(
+              eq(customerPaymentAllocations.saleId, saleId),
+              eq(customerPayments.status, "COMPLETED"),
+            ),
+          )
+          .orderBy(desc(customerPayments.paidAt));
+
+        let remainingRefund = cashRefund;
+        for (const alloc of linkedAllocs) {
+          if (remainingRefund.lessThanOrEqualTo(0)) break;
+          if (alloc.allocCount !== 1 || dec(alloc.paymentAmount).greaterThan(dec(alloc.allocatedAmount))) {
+            continue;
+          }
+          const allocAmt = dec(alloc.allocatedAmount);
+          const deduct = remainingRefund.greaterThan(allocAmt) ? allocAmt : remainingRefund;
+          const nextAllocAmt = allocAmt.minus(deduct);
+          remainingRefund = remainingRefund.minus(deduct);
+
+          if (nextAllocAmt.lessThanOrEqualTo(0)) {
+            await tx
+              .update(customerPayments)
+              .set({
+                status: "VOIDED",
+                voidedAt: new Date(),
+                voidedBy: req.auth!.userId,
+                voidReason: `Refunded via partial return on ${sale.invoice_no}: ${input.reason}`,
+              })
+              .where(eq(customerPayments.id, alloc.paymentId));
+          } else {
+            await tx
+              .update(customerPayments)
+              .set({ amount: toMoneyString(nextAllocAmt) })
+              .where(eq(customerPayments.id, alloc.paymentId));
+            await tx
+              .update(customerPaymentAllocations)
+              .set({ allocatedAmount: toMoneyString(nextAllocAmt) })
+              .where(eq(customerPaymentAllocations.id, alloc.allocationId));
+          }
+        }
+      }
+
       const returnNote = `[Return: ${input.reason}${cashRefund.greaterThan(0) ? ` · Refund ${toMoneyString(cashRefund)}` : ""}]`;
       const mergedNotes = sale.notes ? `${sale.notes}\n${returnNote}` : returnNote;
 
@@ -884,6 +1041,32 @@ export async function returnSaleItems(saleId: string, input: ReturnSaleInput, re
           updatedAt: new Date(),
         })
         .where(eq(sales.id, saleId));
+
+      const [retHeader] = await tx
+        .insert(saleReturns)
+        .values({
+          returnNo: generateDocNo("RET"),
+          saleId,
+          customerId: sale.customer_id,
+          totalReturnAmount: toMoneyString(totalReturnAmountDec),
+          dueReducedAmount: toMoneyString(dueReduction),
+          cashRefundAmount: toMoneyString(cashRefund),
+          isFullReturn: false,
+          reason: input.reason,
+          createdBy: req.auth!.userId,
+        })
+        .returning({ id: saleReturns.id });
+
+      await tx.insert(saleReturnItems).values(
+        returnedLog.map((rl) => ({
+          saleReturnId: retHeader!.id,
+          saleItemId: rl.saleItemId,
+          productId: rl.productId,
+          returnQty: rl.qty,
+          unitPriceSnapshot: rl.unitPrice,
+          returnAmount: rl.amount,
+        })),
+      );
 
       auditSummary = {
         fullReturn: false,

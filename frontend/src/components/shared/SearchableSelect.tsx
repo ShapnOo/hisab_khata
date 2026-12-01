@@ -130,35 +130,33 @@ export function SearchableSelect({
           aria-label={ariaLabel ?? placeholder}
           className={cn(
             "w-full h-9.5 px-3 rounded-lg border border-input bg-background text-left text-xs font-medium flex items-center justify-between gap-2 outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 disabled:opacity-55 transition",
+            clearable && selectedOption && !disabled ? "pr-13" : "pr-8",
             open && "border-primary ring-3 ring-primary/15",
           )}
         >
           <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
             {selectedOption ? selectedOption.label : placeholder}
           </span>
-          <div className="flex items-center gap-1 shrink-0">
-            {clearable && selectedOption && !disabled && (
-              <span
-                role="button"
-                tabIndex={-1}
-                aria-label="Clear selection"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange("");
-                }}
-                className="size-5 rounded grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted"
-              >
-                <X className="size-3" />
-              </span>
-            )}
-            <ChevronDown
-              className={cn(
-                "size-3.5 text-muted-foreground transition-transform duration-200",
-                open && "rotate-180",
-              )}
-            />
-          </div>
         </button>
+
+        <div className="absolute right-2.5 flex items-center gap-1 pointer-events-none">
+          {clearable && selectedOption && !disabled && (
+            <button
+              type="button"
+              aria-label="Clear selection"
+              onClick={() => onChange("")}
+              className="pointer-events-auto size-5 rounded grid place-items-center text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <X className="size-3" />
+            </button>
+          )}
+          <ChevronDown
+            className={cn(
+              "size-3.5 text-muted-foreground transition-transform duration-200",
+              open && "rotate-180",
+            )}
+          />
+        </div>
       </div>
 
       {open && (
