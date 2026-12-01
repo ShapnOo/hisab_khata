@@ -4,12 +4,13 @@ import { db } from "../../config/database.js";
 import { ROLE_CODES } from "../../common/constants/permissions.js";
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from "../../common/errors/AppError.js";
-import { permissions, rolePermissions, roles } from "../../db/schema/index.js";
+import { permissions, rolePermissions, roles, users } from "../../db/schema/index.js";
 import { recordAuditLog } from "../audit-logs/audit.service.js";
-import type { UpdateRolePermissionsInput } from "./roles.schema.js";
+import type { CreateRoleInput, UpdateRolePermissionsInput } from "./roles.schema.js";
 
 export async function listRolesAndPermissions() {
   const [roleRows, permissionRows, mappingRows] = await Promise.all([
@@ -121,4 +122,124 @@ export async function updateRoleDefaultPermissions(
     name: targetRole.name,
     permissions: uniqueKeys.sort(),
   };
+}
+
+export async function createCustomRole(input: CreateRoleInput, req: Request) {
+  const existing = await db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(eq(roles.code, input.code))
+    .limit(1);
+
+  if (existing.length > 0) {
+    throw new ConflictError(`Role code "${input.code}" already exists`, "ROLE_CODE_EXISTS");
+  }
+
+  const uniqueKeys = Array.from(new Set(input.permissionKeys ?? []));
+  const permRows =
+    uniqueKeys.length > 0
+      ? await db
+          .select({ id: permissions.id, key: permissions.key })
+          .from(permissions)
+          .where(inArray(permissions.key, uniqueKeys))
+      : [];
+
+  if (permRows.length !== uniqueKeys.length) {
+    const found = new Set(permRows.map((p) => p.key));
+    const unknown = uniqueKeys.filter((k) => !found.has(k));
+    throw new BadRequestError("Unknown permission keys provided", "UNKNOWN_PERMISSION", {
+      unknown,
+    });
+  }
+
+  const createdRole = await db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(roles)
+      .values({
+        code: input.code,
+        name: input.name,
+        description: input.description ?? null,
+        isSystem: false,
+      })
+      .returning();
+
+    const role = inserted[0]!;
+
+    if (permRows.length > 0) {
+      await tx.insert(rolePermissions).values(
+        permRows.map((p) => ({
+          roleId: role.id,
+          permissionId: p.id,
+        })),
+      );
+    }
+
+    return role;
+  });
+
+  await recordAuditLog({
+    actorId: req.auth?.userId ?? null,
+    action: "ROLE_CREATED",
+    entityType: "role",
+    entityId: createdRole.id,
+    severity: "INFO",
+    afterState: {
+      code: createdRole.code,
+      name: createdRole.name,
+      permissionKeys: uniqueKeys.sort(),
+    },
+    req,
+  });
+
+  return {
+    id: createdRole.id,
+    code: createdRole.code,
+    name: createdRole.name,
+    description: createdRole.description,
+    isSystem: createdRole.isSystem,
+    permissions: uniqueKeys.sort(),
+  };
+}
+
+export async function deleteCustomRole(roleId: string, req: Request) {
+  const roleRows = await db.select().from(roles).where(eq(roles.id, roleId)).limit(1);
+  const targetRole = roleRows[0];
+
+  if (!targetRole) {
+    throw new NotFoundError("Role not found", "ROLE_NOT_FOUND");
+  }
+
+  if (targetRole.isSystem) {
+    throw new ForbiddenError("System roles cannot be deleted", "SYSTEM_ROLE_IMMUTABLE");
+  }
+
+  const assignedUsers = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.roleId, roleId))
+    .limit(1);
+
+  if (assignedUsers.length > 0) {
+    throw new ConflictError(
+      "Cannot delete role because one or more users are assigned to it",
+      "ROLE_IN_USE",
+    );
+  }
+
+  await db.delete(roles).where(eq(roles.id, roleId));
+
+  await recordAuditLog({
+    actorId: req.auth?.userId ?? null,
+    action: "ROLE_DELETED",
+    entityType: "role",
+    entityId: roleId,
+    severity: "WARN",
+    beforeState: {
+      code: targetRole.code,
+      name: targetRole.name,
+    },
+    req,
+  });
+
+  return { deleted: true, id: roleId };
 }

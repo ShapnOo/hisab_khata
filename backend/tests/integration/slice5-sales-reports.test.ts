@@ -8,8 +8,10 @@ let db: (typeof import("../../src/config/database.js"))["db"];
 let closeDatabasePool: (typeof import("../../src/config/database.js"))["closeDatabasePool"];
 let usersTable: (typeof import("../../src/db/schema/index.js"))["users"];
 let productsTable: (typeof import("../../src/db/schema/index.js"))["products"];
+let stockMovementsTable: (typeof import("../../src/db/schema/index.js"))["stockMovements"];
 let categoriesTable: (typeof import("../../src/db/schema/index.js"))["categories"];
 let suppliersTable: (typeof import("../../src/db/schema/index.js"))["suppliers"];
+let supplierPaymentsTable: (typeof import("../../src/db/schema/index.js"))["supplierPayments"];
 let purchasesTable: (typeof import("../../src/db/schema/index.js"))["purchases"];
 let customersTable: (typeof import("../../src/db/schema/index.js"))["customers"];
 let salesTable: (typeof import("../../src/db/schema/index.js"))["sales"];
@@ -46,8 +48,10 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
     closeDatabasePool = databaseMod.closeDatabasePool;
     usersTable = schemaMod.users;
     productsTable = schemaMod.products;
+    stockMovementsTable = schemaMod.stockMovements;
     categoriesTable = schemaMod.categories;
     suppliersTable = schemaMod.suppliers;
+    supplierPaymentsTable = schemaMod.supplierPayments;
     purchasesTable = schemaMod.purchases;
     customersTable = schemaMod.customers;
     salesTable = schemaMod.sales;
@@ -62,10 +66,18 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
       await db.delete(customerPaymentsTable).where(inArray(customerPaymentsTable.saleId, createdSaleIds));
       await db.delete(salesTable).where(inArray(salesTable.id, createdSaleIds));
     }
+    if (createdSupplierIds.length > 0) {
+      await db
+        .delete(supplierPaymentsTable)
+        .where(inArray(supplierPaymentsTable.supplierId, createdSupplierIds));
+    }
     if (createdPurchaseIds.length > 0) {
       await db.delete(purchasesTable).where(inArray(purchasesTable.id, createdPurchaseIds));
     }
     if (createdProductIds.length > 0) {
+      await db
+        .delete(stockMovementsTable)
+        .where(inArray(stockMovementsTable.productId, createdProductIds));
       await db.delete(productsTable).where(inArray(productsTable.id, createdProductIds));
     }
     if (createdCategoryIds.length > 0) {
@@ -147,6 +159,7 @@ describe("Slice 5 Integration: Dual-Mode POS Sales, Price Variance, Credit Limit
         "payload",
         JSON.stringify({
           supplierId,
+          purchaseDate: "2026-12-01",
           paidAmount: 10000,
           paymentMethod: "CASH",
           items: [

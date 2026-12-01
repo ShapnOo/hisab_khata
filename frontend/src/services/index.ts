@@ -102,10 +102,30 @@ export const usersService = {
     return res.data;
   },
 
+  async createRole(payload: {
+    name: string;
+    code: string;
+    description?: string | null;
+    permissionKeys?: string[];
+  }) {
+    const res = await apiRequest<RoleRecord>("/api/v1/roles", {
+      method: "POST",
+      body: payload,
+    });
+    return res.data;
+  },
+
   async updateRolePermissions(roleId: string, permissionKeys: string[]) {
     const res = await apiRequest<RoleRecord>(`/api/v1/roles/${roleId}/permissions`, {
       method: "PATCH",
       body: { permissionKeys },
+    });
+    return res.data;
+  },
+
+  async deleteRole(roleId: string) {
+    const res = await apiRequest<{ deleted: boolean; id: string }>(`/api/v1/roles/${roleId}`, {
+      method: "DELETE",
     });
     return res.data;
   },

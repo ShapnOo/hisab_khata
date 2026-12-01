@@ -5,10 +5,11 @@ import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Select } from "@/components/ui/FormField";
 import { NativeModal } from "@/components/shared/NativeModal";
-import type { PermissionCatalogItem, RoleCode, UserRecord } from "@/types/api";
+import type { PermissionCatalogItem, RoleCode, RoleRecord, UserRecord } from "@/types/api";
 
 export interface CreateUserModalProps {
   open: boolean;
+  roles: RoleRecord[];
   loading: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -20,7 +21,7 @@ export interface CreateUserModalProps {
   }) => void;
 }
 
-export function CreateUserModal({ open, loading, onClose, onSubmit }: CreateUserModalProps) {
+export function CreateUserModal({ open, roles, loading, onClose, onSubmit }: CreateUserModalProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -89,9 +90,19 @@ export function CreateUserModal({ open, loading, onClose, onSubmit }: CreateUser
             value={roleCode}
             onChange={(e) => setRoleCode(e.target.value as RoleCode)}
           >
-            <option value="STAFF">STAFF — POS Billing &amp; Customers (Cost Hidden)</option>
-            <option value="MANAGER">MANAGER — Stock-In, Sales, Baki &amp; Operations</option>
-            <option value="OWNER">OWNER — Full Admin, Profit &amp; Audit Logs</option>
+            {roles.length > 0 ? (
+              roles.map((r) => (
+                <option key={r.id} value={r.code}>
+                  {r.name} ({r.code}){r.description ? ` — ${r.description}` : ""}
+                </option>
+              ))
+            ) : (
+              <>
+                <option value="STAFF">STAFF — POS Billing &amp; Customers</option>
+                <option value="MANAGER">MANAGER — Operations</option>
+                <option value="OWNER">OWNER — Full Admin</option>
+              </>
+            )}
           </Select>
         </FieldWrapper>
 
@@ -138,6 +149,7 @@ export function CreateUserModal({ open, loading, onClose, onSubmit }: CreateUser
 
 export interface EditUserModalProps {
   user: UserRecord | null;
+  roles: RoleRecord[];
   currentUserId?: string;
   loading: boolean;
   onClose: () => void;
@@ -152,6 +164,7 @@ export interface EditUserModalProps {
 
 export function EditUserModal({
   user,
+  roles,
   currentUserId,
   loading,
   onClose,
@@ -209,9 +222,19 @@ export function EditUserModal({
             value={roleCode}
             onChange={(e) => setRoleCode(e.target.value as RoleCode)}
           >
-            <option value="STAFF">STAFF</option>
-            <option value="MANAGER">MANAGER</option>
-            <option value="OWNER">OWNER</option>
+            {roles.length > 0 ? (
+              roles.map((r) => (
+                <option key={r.id} value={r.code}>
+                  {r.name} ({r.code})
+                </option>
+              ))
+            ) : (
+              <>
+                <option value="STAFF">STAFF</option>
+                <option value="MANAGER">MANAGER</option>
+                <option value="OWNER">OWNER</option>
+              </>
+            )}
           </Select>
         </FieldWrapper>
 

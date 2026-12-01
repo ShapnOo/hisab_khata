@@ -1,4 +1,4 @@
-export type RoleCode = "OWNER" | "MANAGER" | "STAFF";
+export type RoleCode = string;
 
 export interface PaginationMeta {
   page: number;

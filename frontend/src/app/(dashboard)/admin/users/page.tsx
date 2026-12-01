@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Pencil, Plus, Shield, ShieldAlert, UserCheck, UserX, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -17,12 +17,6 @@ import { formatDateTime } from "@/lib/utils";
 import { usersService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { UserRecord } from "@/types/api";
-
-const ROLE_FILTER_OPTIONS = [
-  { value: "OWNER", label: "Owner", sublabel: "Full access" },
-  { value: "MANAGER", label: "Manager", sublabel: "Store operations" },
-  { value: "STAFF", label: "Staff", sublabel: "POS billing" },
-];
 
 export default function UsersManagementPage() {
   const queryClient = useQueryClient();
@@ -60,6 +54,35 @@ export default function UsersManagementPage() {
     queryKey: ["roles"],
     queryFn: () => usersService.listRoles(),
     enabled: canReadRoles,
+  });
+
+  const rolesList = useMemo(() => rolesQuery.data?.roles ?? [], [rolesQuery.data]);
+  const roleFilterOptions = useMemo(
+    () =>
+      rolesList.map((r) => ({
+        value: r.code,
+        label: r.name,
+        sublabel: r.code,
+      })),
+    [rolesList]
+  );
+
+  const createRoleMutation = useMutation({
+    mutationFn: usersService.createRole,
+    onSuccess: (created) => {
+      toast.success(`Role "${created.name}" created`);
+      void queryClient.invalidateQueries({ queryKey: ["roles"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Failed to create role"),
+  });
+
+  const deleteRoleMutation = useMutation({
+    mutationFn: usersService.deleteRole,
+    onSuccess: () => {
+      toast.success("Custom role deleted");
+      void queryClient.invalidateQueries({ queryKey: ["roles"] });
+    },
+    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : "Failed to delete role"),
   });
 
   const createMutation = useMutation({
@@ -235,7 +258,7 @@ export default function UsersManagementPage() {
           filters={
             <SearchableSelect
               className="w-48"
-              options={ROLE_FILTER_OPTIONS}
+              options={roleFilterOptions}
               value={roleFilter}
               onChange={(val) => {
                 setRoleFilter(val);
@@ -250,17 +273,22 @@ export default function UsersManagementPage() {
         />
       ) : (
         <RolePermissionsMatrix
-          roles={rolesQuery.data?.roles ?? []}
+          roles={rolesList}
           catalog={rolesQuery.data?.permissionsCatalog ?? []}
           canUpdate={canUpdateRoles}
           saving={rolePermMutation.isPending}
+          creatingRole={createRoleMutation.isPending}
+          deletingRole={deleteRoleMutation.isPending}
           onSave={(roleId, keys) => rolePermMutation.mutate({ roleId, keys })}
+          onCreateRole={(payload) => createRoleMutation.mutateAsync(payload)}
+          onDeleteRole={(roleId) => deleteRoleMutation.mutate(roleId)}
         />
       )}
 
       <CreateUserModal
         key={createOpen ? "open" : "closed"}
         open={createOpen}
+        roles={rolesList}
         loading={createMutation.isPending}
         onClose={() => setCreateOpen(false)}
         onSubmit={(payload) => createMutation.mutate({ ...payload, mustChangePassword: true })}
@@ -268,6 +296,7 @@ export default function UsersManagementPage() {
       <EditUserModal
         key={editTarget?.id ?? "none"}
         user={editTarget}
+        roles={rolesList}
         currentUserId={currentUser?.id}
         loading={updateMutation.isPending}
         onClose={() => setEditTarget(null)}

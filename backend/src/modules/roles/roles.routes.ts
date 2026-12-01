@@ -6,8 +6,17 @@ import { asyncHandler } from "../../common/http/asyncHandler.js";
 import { authenticateMiddleware } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
-import { listRolesHandler, updateRolePermissionsHandler } from "./roles.controller.js";
-import { roleIdParamsSchema, updateRolePermissionsSchema } from "./roles.schema.js";
+import {
+  createRoleHandler,
+  deleteRoleHandler,
+  listRolesHandler,
+  updateRolePermissionsHandler,
+} from "./roles.controller.js";
+import {
+  createRoleSchema,
+  roleIdParamsSchema,
+  updateRolePermissionsSchema,
+} from "./roles.schema.js";
 
 export const rolesRouter = Router();
 
@@ -50,10 +59,26 @@ rolesRouter.get(
   asyncHandler(listRolesHandler),
 );
 
+rolesRouter.post(
+  "/",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.ROLES_UPDATE),
+  validateRequest({ body: createRoleSchema }),
+  asyncHandler(createRoleHandler),
+);
+
 rolesRouter.patch(
   "/:roleId/permissions",
   authenticateMiddleware,
   authorize(PERMISSIONS.ROLES_UPDATE),
   validateRequest({ params: roleIdParamsSchema, body: updateRolePermissionsSchema }),
   asyncHandler(updateRolePermissionsHandler),
+);
+
+rolesRouter.delete(
+  "/:roleId",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.ROLES_UPDATE),
+  validateRequest({ params: roleIdParamsSchema }),
+  asyncHandler(deleteRoleHandler),
 );

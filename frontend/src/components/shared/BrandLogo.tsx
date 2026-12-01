@@ -15,7 +15,6 @@ export function BrandLogo({
   variant = "full",
   size = "md",
   className,
-  showTagline = false,
 }: BrandLogoProps) {
   if (variant === "mark") {
     const px = size === "sm" ? 32 : size === "lg" ? 48 : 40;
@@ -54,15 +53,6 @@ export function BrandLogo({
           className={cn("w-auto object-contain", heightClass)}
         />
       </div>
-      {showTagline && (
-        <div className="text-[9px] uppercase tracking-[0.2em] font-bold text-sidebar-primary flex items-center gap-1 pl-0.5">
-          <span>SINGLE</span>
-          <span className="opacity-40">•</span>
-          <span className="text-amber-500 font-black">BULK</span>
-          <span className="opacity-40">•</span>
-          <span>BAKI</span>
-        </div>
-      )}
     </div>
   );
 }

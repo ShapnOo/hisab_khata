@@ -8,10 +8,18 @@ export const userIdParamsSchema = z
   })
   .strict();
 
+const roleCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(32)
+  .regex(/^[A-Za-z0-9_]+$/, "Invalid role code")
+  .transform((v) => v.toUpperCase());
+
 export const listUsersQuerySchema = paginationQuerySchema
   .extend({
     search: z.string().trim().max(100).optional(),
-    roleCode: z.enum(["OWNER", "MANAGER", "STAFF"]).optional(),
+    roleCode: roleCodeSchema.optional(),
     isActive: z
       .enum(["true", "false"])
       .transform((v) => v === "true")
@@ -25,7 +33,7 @@ export const createUserSchema = z
     email: z.string().trim().email().max(255),
     phone: z.string().trim().min(6).max(30).optional().nullable(),
     password: strongPasswordSchema,
-    roleCode: z.enum(["OWNER", "MANAGER", "STAFF"]),
+    roleCode: roleCodeSchema,
     mustChangePassword: z.boolean().optional().default(true),
   })
   .strict();
@@ -34,7 +42,7 @@ export const updateUserSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
     phone: z.string().trim().min(6).max(30).optional().nullable(),
-    roleCode: z.enum(["OWNER", "MANAGER", "STAFF"]).optional(),
+    roleCode: roleCodeSchema.optional(),
     isActive: z.boolean().optional(),
   })
   .strict()

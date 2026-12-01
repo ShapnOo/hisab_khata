@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, RotateCcw, Search } from "lucide-react";
+import { Plus, ReceiptText, RotateCcw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/FormField";
@@ -184,7 +184,8 @@ export default function SalesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Sales & Invoices"
-        description="Search Single & Wholesale invoices by date, customer, mode, or payment status."
+        subtitle="Search Single & Wholesale invoices by date, customer, mode, or payment status."
+        icon={ReceiptText}
         actions={
           canCreate ? (
             <Link href="/pos">
@@ -280,13 +281,13 @@ export default function SalesPage() {
       </div>
 
       <DataTable
+        ariaLabel="Sales and invoices table"
         columns={columns}
-        data={rows}
-        loading={isLoading}
+        rows={rows}
+        isLoading={isLoading}
         rowKey={(row) => row.id}
-        emptyTitle="No sales invoices found"
-        emptyDescription="Try clearing your filters or create a new invoice from Quick POS Sale."
-        meta={meta}
+        emptyMessage="No sales invoices found. Try clearing your filters or create a new invoice from Quick POS Sale."
+        pagination={meta}
         onPageChange={setPage}
       />
 

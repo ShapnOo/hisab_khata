@@ -145,7 +145,7 @@ export function AppTopbar({ onOpenMobileNav }: AppTopbarProps) {
           {greeting}, {user?.name ?? "User"}
         </h1>
         <p className="text-[11px] text-muted-foreground/90 font-medium truncate">
-          Hisab Khata · Single, Bulk &amp; Baki Command Center
+          Hisab Khata · Inventory, Billing &amp; Baki Ledger
         </p>
       </div>
 

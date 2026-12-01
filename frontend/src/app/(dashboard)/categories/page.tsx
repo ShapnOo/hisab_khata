@@ -2,11 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderTree, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { FolderTree, Layers, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Select } from "@/components/ui/FormField";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -25,7 +25,7 @@ export default function CategoriesPage() {
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<"categories" | "brands">("categories");
+  const [activeTab, setActiveTab] = useState<"categories" | "subcategories" | "brands">("categories");
   const [catPage, setCatPage] = useState(1);
   const [catSearch, setCatSearch] = useState("");
   const [subPage, setSubPage] = useState(1);
@@ -64,7 +64,7 @@ export default function CategoriesPage() {
         onlyParents: true,
         search: catSearch.trim() || undefined,
       }),
-    enabled: activeTab === "categories",
+    enabled: activeTab === "subcategories",
   });
 
   const subTableQuery = useQuery({
@@ -77,7 +77,7 @@ export default function CategoriesPage() {
         parentId: selectedParentId ?? undefined,
         search: subSearch.trim() || undefined,
       }),
-    enabled: activeTab === "categories",
+    enabled: activeTab === "subcategories",
   });
 
   const brandsTableQuery = useQuery({
@@ -365,32 +365,30 @@ export default function CategoriesPage() {
         subtitle="Create, view, edit, and delete product categories, subcategories, and optional brands"
         actions={
           canCreate && activeTab === "categories" ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setFormState({
-                    open: true,
-                    editing: null,
-                    defaultParentId: selectedParentId ?? parentCategories[0]?.id ?? null,
-                  })
-                }
-                disabled={parentCategories.length === 0}
-              >
-                <Plus className="size-4" />
-                Add Subcategory
-              </Button>
-              <Button
-                size="sm"
-                onClick={() =>
-                  setFormState({ open: true, editing: null, defaultParentId: null })
-                }
-              >
-                <Plus className="size-4" />
-                Add Category
-              </Button>
-            </>
+            <Button
+              size="sm"
+              onClick={() =>
+                setFormState({ open: true, editing: null, defaultParentId: null })
+              }
+            >
+              <Plus className="size-4" />
+              Add Category
+            </Button>
+          ) : canCreate && activeTab === "subcategories" ? (
+            <Button
+              size="sm"
+              onClick={() =>
+                setFormState({
+                  open: true,
+                  editing: null,
+                  defaultParentId: selectedParentId ?? parentCategories[0]?.id ?? null,
+                })
+              }
+              disabled={parentCategories.length === 0}
+            >
+              <Plus className="size-4" />
+              Add Subcategory
+            </Button>
           ) : canCreate && activeTab === "brands" ? (
             <Button
               size="sm"
@@ -410,7 +408,15 @@ export default function CategoriesPage() {
           onClick={() => setActiveTab("categories")}
         >
           <FolderTree className="size-4" />
-          Categories &amp; Subcategories
+          Categories
+        </Button>
+        <Button
+          size="sm"
+          variant={activeTab === "subcategories" ? "primary" : "outline"}
+          onClick={() => setActiveTab("subcategories")}
+        >
+          <Layers className="size-4" />
+          Subcategories
         </Button>
         <Button
           size="sm"
@@ -423,95 +429,66 @@ export default function CategoriesPage() {
       </div>
 
       {activeTab === "categories" ? (
-        <div className="grid xl:grid-cols-2 gap-5 items-start">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div>
-                <CardTitle>Main Categories</CardTitle>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Click a category to filter its subcategories on the right
-                </p>
-              </div>
-              {selectedParentId && (
-                <Button variant="ghost" size="xs" onClick={() => setSelectedParentId(null)}>
-                  Show All
-                </Button>
-              )}
-            </CardHeader>
-            <CardContent>
-              <DataTable
-                ariaLabel="Main categories table"
-                columns={parentColumns}
-                rows={parentTableQuery.data?.data ?? []}
-                rowKey={(c) => c.id}
-                isLoading={parentTableQuery.isLoading}
-                searchValue={catSearch}
-                onSearchChange={(val) => {
-                  setCatSearch(val);
-                  setCatPage(1);
-                }}
-                searchPlaceholder="Search main categories..."
-                pagination={parentTableQuery.data?.meta}
-                onPageChange={setCatPage}
-                onRowClick={(c) => {
-                  setSelectedParentId((prev) => (prev === c.id ? null : c.id));
-                  setSubPage(1);
-                }}
-                emptyMessage="No categories created yet. Click Add Category to start."
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div>
-                <CardTitle>
-                  {selectedParent ? `Subcategories: ${selectedParent.name}` : "All Subcategories"}
-                </CardTitle>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Subcategories nested under main product categories
-                </p>
-              </div>
-              {canCreate && selectedParent && (
-                <Button
-                  variant="soft"
-                  size="xs"
-                  onClick={() =>
-                    setFormState({
-                      open: true,
-                      editing: null,
-                      defaultParentId: selectedParent.id,
-                    })
-                  }
-                >
-                  <Plus className="size-3.5" /> Add Under {selectedParent.name}
-                </Button>
-              )}
-            </CardHeader>
-            <CardContent>
-              <DataTable
-                ariaLabel="Subcategories table"
-                columns={subColumns}
-                rows={subTableQuery.data?.data ?? []}
-                rowKey={(s) => s.id}
-                isLoading={subTableQuery.isLoading}
-                searchValue={subSearch}
-                onSearchChange={(val) => {
-                  setSubSearch(val);
-                  setSubPage(1);
-                }}
-                searchPlaceholder="Search subcategories..."
-                pagination={subTableQuery.data?.meta}
-                onPageChange={setSubPage}
-                emptyMessage={
-                  selectedParent
-                    ? `No subcategories under "${selectedParent.name}" yet.`
-                    : "No subcategories created yet."
-                }
-              />
-            </CardContent>
-          </Card>
-        </div>
+        <DataTable
+          ariaLabel="Main categories table"
+          columns={parentColumns}
+          rows={parentTableQuery.data?.data ?? []}
+          rowKey={(c) => c.id}
+          isLoading={parentTableQuery.isLoading}
+          searchValue={catSearch}
+          onSearchChange={(val) => {
+            setCatSearch(val);
+            setCatPage(1);
+          }}
+          searchPlaceholder="Search main categories..."
+          pagination={parentTableQuery.data?.meta}
+          onPageChange={setCatPage}
+          onRowClick={(c) => {
+            setSelectedParentId(c.id);
+            setSubPage(1);
+            setActiveTab("subcategories");
+          }}
+          emptyMessage="No categories created yet. Click Add Category to start."
+        />
+      ) : activeTab === "subcategories" ? (
+        <DataTable
+          ariaLabel="Subcategories table"
+          columns={subColumns}
+          rows={subTableQuery.data?.data ?? []}
+          rowKey={(s) => s.id}
+          isLoading={subTableQuery.isLoading}
+          searchValue={subSearch}
+          onSearchChange={(val) => {
+            setSubSearch(val);
+            setSubPage(1);
+          }}
+          searchPlaceholder="Search subcategories..."
+          filters={
+            <Select
+              className="w-52"
+              aria-label="Filter by main category"
+              value={selectedParentId ?? ""}
+              onChange={(e) => {
+                setSelectedParentId(e.target.value || null);
+                setSubPage(1);
+              }}
+            >
+              <option value="">All Main Categories</option>
+              {parentCategories.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          }
+          pagination={subTableQuery.data?.meta}
+          onPageChange={setSubPage}
+          emptyMessage={
+            selectedParent
+              ? `No subcategories under "${selectedParent.name}" yet.`
+              : "No subcategories created yet."
+          }
+        />
       ) : (
         <DataTable
           ariaLabel="Brands directory"

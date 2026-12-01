@@ -1,14 +1,29 @@
 "use client";
 
 import React from "react";
-import { RotateCcw, Trash2, UserPlus, AlertTriangle } from "lucide-react";
+import {
+  AlertTriangle,
+  Barcode,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
+import { NativeModal } from "@/components/shared/NativeModal";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { formatCurrency } from "@/lib/utils";
-import type { CustomerRecord, PaymentMethod, SaleMode } from "@/types/api";
+import type {
+  CategoryRecord,
+  CustomerRecord,
+  PaymentMethod,
+  ProductRecord,
+  SaleMode,
+} from "@/types/api";
 
 export interface PosCartRow {
   productId: string;
@@ -25,7 +40,7 @@ export interface PosCartRow {
   unitPrice: number;
 }
 
-interface PosCartTableProps {
+interface PosCartPaneProps {
   items: PosCartRow[];
   onChangeMode: (productId: string, mode: SaleMode) => void;
   onChangeQty: (productId: string, qty: number) => void;
@@ -34,39 +49,41 @@ interface PosCartTableProps {
   onRemoveItem: (productId: string) => void;
 }
 
-export function PosCartTable({
+export function PosCartPane({
   items,
   onChangeMode,
   onChangeQty,
   onChangeUnitPrice,
   onResetSuggestedPrice,
   onRemoveItem,
-}: PosCartTableProps) {
+}: PosCartPaneProps) {
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-border/80 bg-muted/15 px-6 py-12 text-center">
-        <p className="text-sm font-medium text-foreground">Your POS cart is empty</p>
+      <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-muted/15 px-6 py-16 text-center min-h-[340px]">
+        <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+          <Barcode className="size-6" />
+        </div>
+        <p className="text-sm font-semibold text-foreground">Scan barcode or pick a product to start</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Search by product name, Bengali name, SKU, or barcode above to add items.
+          Press <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd> after scan ·{" "}
+          <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">F2</kbd> to focus search
         </p>
       </div>
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-card">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase text-muted-foreground">
+    <div className="flex-1 overflow-y-auto rounded-xl border border-border/70 bg-background min-h-[340px] max-h-[460px]">
+      <table className="w-full text-left text-xs">
+        <thead className="sticky top-0 z-10 border-b border-border/70 bg-muted/60 text-[10px] font-bold uppercase tracking-wider text-muted-foreground backdrop-blur-xs">
           <tr>
-            <th className="px-3.5 py-2.5">Product</th>
-            <th className="px-3.5 py-2.5">Sale Mode</th>
-            <th className="px-3.5 py-2.5 text-right">Qty</th>
-            <th className="px-3.5 py-2.5 text-right">Unit Price (Editable)</th>
-            <th className="px-3.5 py-2.5 text-right">Line Total</th>
-            <th className="px-3.5 py-2.5 text-right">Remove</th>
+            <th className="px-3 py-2.5">Item &amp; Unit Price</th>
+            <th className="px-2 py-2.5 text-center">Mode</th>
+            <th className="px-2 py-2.5 text-center">Qty</th>
+            <th className="px-3 py-2.5 text-right">Net</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border/60">
+        <tbody className="divide-y divide-border/50">
           {items.map((item) => {
             const suggested =
               item.saleMode === "BULK" ? item.bulkSalePrice : item.singleSalePrice;
@@ -77,29 +94,75 @@ export function PosCartTable({
             const lineTotal = item.qty * item.unitPrice;
 
             return (
-              <tr key={item.productId} className="align-top">
-                <td className="px-3.5 py-3">
-                  <div className="font-semibold text-foreground">{item.name}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {item.sku}
-                    {item.nameBn ? ` • ${item.nameBn}` : ""}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className={overStock ? "font-semibold text-destructive" : "text-muted-foreground"}>
+              <tr key={item.productId} className="align-top hover:bg-muted/20 transition-colors">
+                {/* Item + Editable Price */}
+                <td className="px-3 py-2.5">
+                  <div className="font-semibold text-foreground leading-snug">{item.name}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <span className="font-mono">{item.sku}</span>
+                    <span>·</span>
+                    <span className={overStock ? "font-bold text-destructive" : ""}>
                       Stock: {item.currentStock} {item.unitLabel}
                     </span>
                     {overStock && <Badge variant="destructive">Exceeds Stock</Badge>}
                   </div>
+
+                  {/* Inline Editable Price */}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <div className="relative flex items-center">
+                      <span className="pointer-events-none absolute left-2 text-[11px] font-semibold text-muted-foreground">
+                        ৳
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        aria-label={`Unit price for ${item.name}`}
+                        value={item.unitPrice}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          onChangeUnitPrice(
+                            item.productId,
+                            Number.isFinite(val) && val >= 0 ? val : 0
+                          );
+                        }}
+                        className="h-7 w-24 rounded-lg border border-border bg-card pl-5 pr-1.5 text-right font-mono text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
+                      />
+                    </div>
+
+                    {isModified && (
+                      <button
+                        type="button"
+                        title={`Reset to suggested (${formatCurrency(suggested)})`}
+                        onClick={() => onResetSuggestedPrice(item.productId)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/80 bg-card px-1.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        <RotateCcw className="size-3" />
+                        Reset
+                      </button>
+                    )}
+
+                    <span className="text-[10px] text-muted-foreground">
+                      Sug: {formatCurrency(suggested)}
+                    </span>
+
+                    {isBelowCost ? (
+                      <span className="text-[10px] font-bold text-destructive">Below cost!</span>
+                    ) : isBelowSuggested ? (
+                      <span className="text-[10px] font-semibold text-warning">Modified</span>
+                    ) : null}
+                  </div>
                 </td>
 
-                <td className="px-3.5 py-3">
+                {/* Per-line Single / Wholesale toggle */}
+                <td className="px-2 py-2.5 text-center">
                   <div className="inline-flex rounded-lg border border-border/80 bg-muted/30 p-0.5">
                     <button
                       type="button"
                       onClick={() => onChangeMode(item.productId, "SINGLE")}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      className={`rounded-md px-2 py-1 text-[10px] font-bold transition-colors ${
                         item.saleMode === "SINGLE"
-                          ? "bg-primary text-primary-foreground shadow-xs"
+                          ? "bg-primary text-primary-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
@@ -108,78 +171,68 @@ export function PosCartTable({
                     <button
                       type="button"
                       onClick={() => onChangeMode(item.productId, "BULK")}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      className={`rounded-md px-2 py-1 text-[10px] font-bold transition-colors ${
                         item.saleMode === "BULK"
-                          ? "bg-primary text-primary-foreground shadow-xs"
+                          ? "bg-amber-500 text-white shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      Wholesale
+                      Bulk
                     </button>
                   </div>
                 </td>
 
-                <td className="px-3.5 py-3 text-right">
-                  <Input
-                    type="number"
-                    min={0.001}
-                    step="any"
-                    value={item.qty}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      onChangeQty(item.productId, Number.isFinite(val) && val > 0 ? val : 0);
-                    }}
-                    className="ml-auto w-24 text-right font-mono"
-                  />
-                  <div className="mt-1 text-[11px] text-muted-foreground">{item.unitLabel}</div>
-                </td>
-
-                <td className="px-3.5 py-3 text-right">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Input
+                {/* Qty Stepper */}
+                <td className="px-2 py-2.5 text-center">
+                  <div className="inline-flex items-center rounded-lg border border-border bg-card">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        item.qty <= 1
+                          ? onRemoveItem(item.productId)
+                          : onChangeQty(item.productId, Math.max(1, item.qty - 1))
+                      }
+                      className="flex h-7 w-6 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground rounded-l-lg"
+                      aria-label="Decrease quantity"
+                    >
+                      <Minus className="size-3" />
+                    </button>
+                    <input
                       type="number"
-                      min={0}
-                      step="0.01"
-                      value={item.unitPrice}
+                      min={0.001}
+                      step="any"
+                      value={item.qty}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        onChangeUnitPrice(item.productId, Number.isFinite(val) && val >= 0 ? val : 0);
+                        onChangeQty(item.productId, Number.isFinite(val) && val > 0 ? val : 0);
                       }}
-                      className="w-28 text-right font-mono"
+                      className="h-7 w-12 bg-transparent text-center font-mono text-xs font-bold text-foreground focus:outline-none"
                     />
-                    {isModified && (
-                      <button
-                        type="button"
-                        title="Reset to suggested price"
-                        onClick={() => onResetSuggestedPrice(item.productId)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onChangeQty(item.productId, item.qty + 1)}
+                      className="flex h-7 w-6 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground rounded-r-lg"
+                      aria-label="Increase quantity"
+                    >
+                      <Plus className="size-3" />
+                    </button>
                   </div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">
-                    Suggested: {formatCurrency(suggested)}
-                  </div>
-                  {isBelowCost ? (
-                    <div className="text-[11px] font-semibold text-destructive">Below cost!</div>
-                  ) : isBelowSuggested ? (
-                    <div className="text-[11px] font-medium text-warning">Below suggested</div>
-                  ) : null}
+                  <div className="mt-0.5 text-[10px] text-muted-foreground">{item.unitLabel}</div>
                 </td>
 
-                <td className="px-3.5 py-3 text-right font-mono font-bold text-foreground">
-                  {formatCurrency(lineTotal)}
-                </td>
-
-                <td className="px-3.5 py-3 text-right">
+                {/* Net Total + Remove */}
+                <td className="px-3 py-2.5 text-right">
+                  <div className="font-mono text-xs font-extrabold text-foreground">
+                    {formatCurrency(lineTotal)}
+                  </div>
                   <button
                     type="button"
                     onClick={() => onRemoveItem(item.productId)}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    title="Remove line item"
+                    className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-destructive"
+                    title="Remove item"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="size-3" />
+                    Remove
                   </button>
                 </td>
               </tr>
@@ -191,7 +244,192 @@ export function PosCartTable({
   );
 }
 
-interface PosCheckoutCardProps {
+interface PosCatalogPaneProps {
+  products: ProductRecord[];
+  categories: CategoryRecord[];
+  isLoading: boolean;
+  search: string;
+  onSearchChange: (val: string) => void;
+  selectedCategoryId: string;
+  onCategoryChange: (catId: string) => void;
+  activeMode: SaleMode;
+  cartQtyMap: Map<string, number>;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+  onAddProduct: (product: ProductRecord) => void;
+  onScanSubmit: () => void;
+}
+
+export function PosCatalogPane({
+  products,
+  categories,
+  isLoading,
+  search,
+  onSearchChange,
+  selectedCategoryId,
+  onCategoryChange,
+  activeMode,
+  cartQtyMap,
+  searchInputRef,
+  onAddProduct,
+  onScanSubmit,
+}: PosCatalogPaneProps) {
+  return (
+    <div className="flex flex-col gap-3 h-full">
+      {/* Search / Barcode Input */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          ref={searchInputRef}
+          placeholder="Scan barcode / SKU / product name (F2)..."
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onScanSubmit();
+            }
+          }}
+          className="pl-9 pr-14 h-10 bg-background"
+        />
+        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+          F2
+        </kbd>
+      </div>
+
+      {/* Category Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        <button
+          type="button"
+          onClick={() => onCategoryChange("")}
+          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            selectedCategoryId === ""
+              ? "bg-primary text-primary-foreground shadow-2xs"
+              : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          All ({products.length})
+        </button>
+        {categories.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            onClick={() => onCategoryChange(cat.id)}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              selectedCategoryId === cat.id
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            {cat.name}
+          </button>
+        ))}
+      </div>
+
+      {/* Product Table */}
+      <div className="flex-1 overflow-y-auto rounded-xl border border-border/70 bg-background min-h-[420px] max-h-[560px]">
+        {isLoading ? (
+          <div className="py-16 text-center text-xs text-muted-foreground">
+            Loading catalog...
+          </div>
+        ) : products.length === 0 ? (
+          <div className="py-16 text-center text-xs text-muted-foreground">
+            No active products found.
+          </div>
+        ) : (
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 z-10 border-b border-border/70 bg-muted/60 text-[10px] font-bold uppercase tracking-wider text-muted-foreground backdrop-blur-xs">
+              <tr>
+                <th className="px-3 py-2.5">Product</th>
+                <th className="px-2 py-2.5 hidden sm:table-cell">Barcode</th>
+                <th className="px-2 py-2.5 text-right">Stock</th>
+                <th className="px-2 py-2.5 text-right">
+                  {activeMode === "BULK" ? "Wholesale" : "Single"} Rate
+                </th>
+                <th className="px-3 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {products.map((product) => {
+                const stock = Number(product.currentStock);
+                const reorder = Number(product.reorderLevel);
+                const outOfStock = stock <= 0;
+                const lowStock = !outOfStock && stock <= reorder;
+                const qtyInCart = cartQtyMap.get(product.id) ?? 0;
+                const primaryPrice =
+                  activeMode === "BULK"
+                    ? product.suggestedBulkPrice
+                    : product.suggestedSinglePrice;
+                const altPrice =
+                  activeMode === "BULK"
+                    ? product.suggestedSinglePrice
+                    : product.suggestedBulkPrice;
+
+                return (
+                  <tr
+                    key={product.id}
+                    className={`transition-colors ${
+                      qtyInCart > 0
+                        ? "bg-primary/5 hover:bg-primary/10"
+                        : "hover:bg-muted/30"
+                    }`}
+                  >
+                    <td className="px-3 py-2.5">
+                      <div className="font-semibold text-foreground">{product.name}</div>
+                      <div className="text-[10px] text-muted-foreground font-mono">
+                        {product.sku}
+                        {product.nameBn ? ` · ${product.nameBn}` : ""}
+                      </div>
+                    </td>
+                    <td className="px-2 py-2.5 font-mono text-[11px] text-muted-foreground hidden sm:table-cell">
+                      {product.barcode || "—"}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-mono font-bold">
+                      <span
+                        className={
+                          outOfStock
+                            ? "text-destructive"
+                            : lowStock
+                              ? "text-amber-500"
+                              : "text-foreground"
+                        }
+                      >
+                        {stock}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 text-right">
+                      <div className="font-mono font-extrabold text-foreground">
+                        {formatCurrency(primaryPrice)}
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">
+                        {activeMode === "BULK" ? "Single" : "Bulk"}: {formatCurrency(altPrice)}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={qtyInCart > 0 ? "primary" : "outline"}
+                        disabled={outOfStock}
+                        onClick={() => onAddProduct(product)}
+                      >
+                        <Plus className="size-3" />
+                        {qtyInCart > 0 ? `Add (${qtyInCart})` : "Add"}
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface PosPaymentModalProps {
+  open: boolean;
+  onClose: () => void;
   customers: CustomerRecord[];
   customerId: string;
   onCustomerChange: (customerId: string) => void;
@@ -217,7 +455,9 @@ interface PosCheckoutCardProps {
   onSubmit: () => void;
 }
 
-export function PosCheckoutCard({
+export function PosPaymentModal({
+  open,
+  onClose,
   customers,
   customerId,
   onCustomerChange,
@@ -241,7 +481,7 @@ export function PosCheckoutCard({
   canSubmit,
   errorMsg,
   onSubmit,
-}: PosCheckoutCardProps) {
+}: PosPaymentModalProps) {
   const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
   const discountNum = Math.max(0, Number(discountAmount) || 0);
   const netTotal = Math.max(0, subtotal - discountNum);
@@ -255,11 +495,14 @@ export function PosCheckoutCard({
   const exceedsCreditLimit = !isWalkIn && creditLimit > 0 && dueNum > 0 && projectedDue > creditLimit;
 
   return (
-    <Card className="sticky top-20">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Checkout &amp; Baki Settlement</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <NativeModal
+      open={open}
+      onClose={onClose}
+      title="Complete Sale & Settlement"
+      subtitle="Select customer, payment method, and partial or full Baki settlement."
+      maxWidthClass="max-w-2xl"
+    >
+      <div className="space-y-4">
         {/* Customer Select */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -270,10 +513,10 @@ export function PosCheckoutCard({
               <button
                 type="button"
                 onClick={onOpenQuickAddCustomer}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                Quick Add
+                <UserPlus className="size-3.5" />
+                Quick Add Customer
               </button>
             )}
           </div>
@@ -288,7 +531,7 @@ export function PosCheckoutCard({
             }))}
           />
           {selectedCustomer && (
-            <div className="flex items-center justify-between rounded-lg bg-muted/30 px-2.5 py-1.5 text-xs">
+            <div className="flex items-center justify-between rounded-lg bg-muted/30 px-3 py-1.5 text-xs">
               <span className="text-muted-foreground">
                 Current Baki:{" "}
                 <span className="font-semibold text-foreground">
@@ -309,9 +552,9 @@ export function PosCheckoutCard({
           )}
         </div>
 
-        {/* Discount & Paid Quick Chips */}
+        {/* Discount & Paid */}
         <div className="grid grid-cols-2 gap-3">
-          <FieldWrapper label="Discount (৳)">
+          <FieldWrapper label="Cart Discount (৳)">
             <Input
               type="number"
               min={0}
@@ -331,7 +574,7 @@ export function PosCheckoutCard({
           </FieldWrapper>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
@@ -362,10 +605,9 @@ export function PosCheckoutCard({
           )}
         </div>
 
-        {/* Payment Method & Ref */}
         {paidNum > 0 && (
           <div className="grid grid-cols-2 gap-3">
-            <FieldWrapper label="Method">
+            <FieldWrapper label="Payment Method">
               <Select
                 value={paymentMethod}
                 onChange={(e) => onPaymentMethodChange(e.target.value as PaymentMethod)}
@@ -377,7 +619,7 @@ export function PosCheckoutCard({
                 <option value="CARD">Card</option>
               </Select>
             </FieldWrapper>
-            <FieldWrapper label="Ref / Trx ID">
+            <FieldWrapper label="Reference / Trx ID">
               <Input
                 placeholder="Optional"
                 value={referenceNo}
@@ -387,7 +629,7 @@ export function PosCheckoutCard({
           </div>
         )}
 
-        <FieldWrapper label="Notes">
+        <FieldWrapper label="Invoice Notes">
           <Textarea
             rows={2}
             placeholder="Delivery note or invoice remark..."
@@ -396,18 +638,16 @@ export function PosCheckoutCard({
           />
         </FieldWrapper>
 
-        {/* Walk-in Baki Guard */}
         {isWalkIn && dueNum > 0.005 && (
           <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             Walk-in customers cannot purchase on Baki. Set Paid Now to {formatCurrency(netTotal)}.
           </div>
         )}
 
-        {/* Credit Limit Warning & Override */}
         {exceedsCreditLimit && (
           <div className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
             <div className="flex items-start gap-2 font-medium text-warning-foreground">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
               <span>
                 Projected due ({formatCurrency(projectedDue)}) exceeds credit limit (
                 {formatCurrency(creditLimit)}).
@@ -419,7 +659,7 @@ export function PosCheckoutCard({
                   type="checkbox"
                   checked={overrideCreditLimit}
                   onChange={(e) => onOverrideCreditLimitChange(e.target.checked)}
-                  className="h-4 w-4 rounded border-border"
+                  className="size-4 rounded border-border"
                 />
                 Override credit limit for this invoice
               </label>
@@ -431,7 +671,7 @@ export function PosCheckoutCard({
           </div>
         )}
 
-        {/* Totals Breakdown */}
+        {/* Totals Summary */}
         <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/20 p-3.5 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">Subtotal</span>
@@ -441,7 +681,7 @@ export function PosCheckoutCard({
             <span className="text-muted-foreground">Discount</span>
             <span className="font-mono">-{formatCurrency(discountNum)}</span>
           </div>
-          <div className="flex justify-between border-t border-border/70 pt-1.5 text-base font-bold">
+          <div className="flex justify-between border-t border-border/70 pt-1.5 text-base font-extrabold">
             <span>Net Payable</span>
             <span className="font-mono text-primary">{formatCurrency(netTotal)}</span>
           </div>
@@ -463,15 +703,20 @@ export function PosCheckoutCard({
           </div>
         )}
 
-        <Button
-          type="button"
-          className="w-full"
-          disabled={!canSubmit || isSubmitting}
-          onClick={onSubmit}
-        >
-          {isSubmitting ? "Creating Invoice..." : "Complete Sale & Print Invoice"}
-        </Button>
-      </CardContent>
-    </Card>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Back to Cart
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit || isSubmitting}
+            loading={isSubmitting}
+            onClick={onSubmit}
+          >
+            Confirm &amp; Print Invoice
+          </Button>
+        </div>
+      </div>
+    </NativeModal>
   );
 }

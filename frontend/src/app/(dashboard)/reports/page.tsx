@@ -48,7 +48,8 @@ export default function ReportsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Profit & Price Variance"
-          description="Gross margin, Single vs. Wholesale split, and manual unit price override analytics."
+          subtitle="Gross margin, Single vs. Wholesale split, and manual unit price override analytics."
+          icon={BarChart3}
         />
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
@@ -105,7 +106,8 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Profit & Price Variance"
-        description="Revenue, COGS, gross margin, Single vs. Wholesale split, and manual unit price audit."
+        subtitle="Revenue, COGS, gross margin, Single vs. Wholesale split, and manual unit price audit."
+        icon={BarChart3}
       />
 
       {/* Filter Bar */}

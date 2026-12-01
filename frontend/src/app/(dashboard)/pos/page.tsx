@@ -1,26 +1,47 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Barcode, Plus, Search, ShoppingBag } from "lucide-react";
+import {
+  Banknote,
+  PauseCircle,
+  PlayCircle,
+  ShoppingCart,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { Input } from "@/components/ui/FormField";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { CustomerFormModal } from "@/features/customers/CustomerModals";
-import { PosCartTable, PosCheckoutCard, type PosCartRow } from "@/features/sales/PosParts";
+import {
+  PosCartPane,
+  PosCatalogPane,
+  PosPaymentModal,
+  type PosCartRow,
+} from "@/features/sales/PosParts";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
 import {
+  categoriesService,
   customersService,
   productsService,
   salesService,
   type SaveCustomerPayload,
 } from "@/services";
 import type { PaymentMethod, ProductRecord, SaleMode } from "@/types/api";
+
+interface HeldCart {
+  id: string;
+  label: string;
+  mode: SaleMode;
+  customerId: string;
+  items: PosCartRow[];
+  heldAt: string;
+}
 
 export default function PosPage() {
   const { hasPermission } = useAuth();
@@ -29,9 +50,14 @@ export default function PosPage() {
   const canQuickAddCustomer = hasPermission("customers:write");
   const canOverrideCreditLimit = hasPermission("sales:override_credit_limit");
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const [defaultMode, setDefaultMode] = useState<SaleMode>("SINGLE");
   const [productSearch, setProductSearch] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [cart, setCart] = useState<PosCartRow[]>([]);
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
+
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [discountAmount, setDiscountAmount] = useState("0");
   const [paidAmountInput, setPaidAmountInput] = useState("");
@@ -43,16 +69,28 @@ export default function PosPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
+  const [payModalOpen, setPayModalOpen] = useState(false);
   const [createdSaleId, setCreatedSaleId] = useState<string | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const { data: productsRes, isLoading: productsLoading } = useQuery({
-    queryKey: ["pos-products", productSearch],
+    queryKey: ["pos-products", productSearch, selectedCategoryId],
     queryFn: () =>
       productsService.list({
-        limit: 40,
+        limit: 80,
         search: productSearch.trim() || undefined,
+        categoryId: selectedCategoryId || undefined,
         isActive: "true",
+      }),
+  });
+
+  const { data: categoriesRes } = useQuery({
+    queryKey: ["pos-categories"],
+    queryFn: () =>
+      categoriesService.list({
+        onlyParents: true,
+        activeOnly: true,
+        limit: 50,
       }),
   });
 
@@ -62,6 +100,7 @@ export default function PosPage() {
   });
 
   const products = useMemo(() => productsRes?.data ?? [], [productsRes]);
+  const categories = useMemo(() => categoriesRes?.data ?? [], [categoriesRes]);
   const customers = useMemo(() => customersRes?.data ?? [], [customersRes]);
 
   const walkInCustomer = useMemo(
@@ -70,22 +109,43 @@ export default function PosPage() {
   );
 
   const activeCustomerId = selectedCustomerId || walkInCustomer?.id || "";
+  const selectedCustomer = customers.find((c) => c.id === activeCustomerId) ?? null;
 
+  const cartQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of cart) {
+      map.set(row.productId, row.qty);
+    }
+    return map;
+  }, [cart]);
+
+  const totalQty = useMemo(() => cart.reduce((sum, item) => sum + item.qty, 0), [cart]);
   const subtotal = useMemo(
     () => cart.reduce((sum, item) => sum + item.qty * item.unitPrice, 0),
     [cart]
   );
-
-  const netTotal = useMemo(() => {
-    const disc = Math.max(0, Number(discountAmount) || 0);
-    return Math.max(0, subtotal - disc);
-  }, [subtotal, discountAmount]);
-
+  const discountNum = Math.max(0, Number(discountAmount) || 0);
+  const netTotal = Math.max(0, subtotal - discountNum);
   const effectivePaidAmount = paidTouched ? paidAmountInput : netTotal.toFixed(2);
+  const paidNum = Math.max(0, Math.min(netTotal, Number(effectivePaidAmount) || 0));
+  const dueNum = Math.max(0, netTotal - paidNum);
+
+  const hasStockIssues = cart.some((row) => row.qty <= 0 || row.qty > row.currentStock);
+  const walkInDueBlocked = Boolean(selectedCustomer?.isWalkIn && dueNum > 0.005);
+
+  const canSubmit =
+    canCreateSale &&
+    cart.length > 0 &&
+    Boolean(activeCustomerId) &&
+    !hasStockIssues &&
+    !walkInDueBlocked;
 
   const addProductToCart = (product: ProductRecord, mode: SaleMode = defaultMode) => {
     const stock = Number(product.currentStock);
-    if (stock <= 0) return;
+    if (stock <= 0) {
+      toast.error(`${product.name} is out of stock`);
+      return;
+    }
     const singlePrice = Number(product.suggestedSinglePrice);
     const bulkPrice = Number(product.suggestedBulkPrice);
     const suggested = mode === "BULK" ? bulkPrice : singlePrice;
@@ -129,6 +189,85 @@ export default function PosPage() {
     );
   };
 
+  const handleScanSubmit = () => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return;
+    const exactMatch = products.find(
+      (p) => p.barcode?.toLowerCase() === q || p.sku.toLowerCase() === q
+    );
+    const target = exactMatch || (products.length === 1 ? products[0] : undefined);
+    if (target) {
+      addProductToCart(target);
+      setProductSearch("");
+    }
+  };
+
+  const handleHoldCart = () => {
+    if (cart.length === 0) return;
+    const label = selectedCustomer?.name || `Cart #${heldCarts.length + 1}`;
+    setHeldCarts((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        label,
+        mode: defaultMode,
+        customerId: activeCustomerId,
+        items: cart,
+        heldAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      },
+    ]);
+    setCart([]);
+    setDiscountAmount("0");
+    setPaidTouched(false);
+    toast.success(`Held cart for ${label}`);
+  };
+
+  const handleRecallLatest = () => {
+    const latest = heldCarts[heldCarts.length - 1];
+    if (!latest) return;
+    setHeldCarts((prev) => prev.slice(0, -1));
+    setCart(latest.items);
+    setDefaultMode(latest.mode);
+    if (latest.customerId) setSelectedCustomerId(latest.customerId);
+    setPaidTouched(false);
+    toast.success(`Recalled held cart (${latest.label})`);
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+    setDiscountAmount("0");
+    setPaidAmountInput("");
+    setPaidTouched(false);
+    setSubmitError(null);
+  };
+
+  // Global keyboard shortcuts (F2 Search, F3 Hold, F4 Recall, F9 Pay, Alt+M Mode)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "F3") {
+        e.preventDefault();
+        if (cart.length > 0) handleHoldCart();
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        if (heldCarts.length > 0) handleRecallLatest();
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        if (cart.length > 0 && !payModalOpen) {
+          setSubmitError(null);
+          setPayModalOpen(true);
+        }
+      } else if (e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        handleGlobalModeSwitch(defaultMode === "SINGLE" ? "BULK" : "SINGLE");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const quickAddCustomerMutation = useMutation({
     mutationFn: (payload: SaveCustomerPayload) => customersService.create(payload),
     onSuccess: async (customer) => {
@@ -141,17 +280,13 @@ export default function PosPage() {
 
   const createSaleMutation = useMutation({
     mutationFn: async () => {
-      if (!activeCustomerId) {
-        throw new Error("Please select a customer");
-      }
-      const paidVal = Math.max(0, Math.min(netTotal, Number(effectivePaidAmount) || 0));
-      const discVal = Math.max(0, Number(discountAmount) || 0);
+      if (!activeCustomerId) throw new Error("Please select a customer");
       return salesService.create(
         {
           customerId: activeCustomerId,
           defaultSaleMode: defaultMode,
-          discountAmount: discVal,
-          paidAmount: paidVal,
+          discountAmount: discountNum,
+          paidAmount: paidNum,
           paymentMethod,
           referenceNo: referenceNo.trim() || null,
           overrideCreditLimit,
@@ -167,6 +302,7 @@ export default function PosPage() {
       );
     },
     onSuccess: async (sale) => {
+      setPayModalOpen(false);
       setSubmitError(null);
       setCart([]);
       setDiscountAmount("0");
@@ -177,6 +313,7 @@ export default function PosPage() {
       setOverrideCreditLimit(false);
       setIdempotencyKey(crypto.randomUUID());
       setCreatedSaleId(sale.id);
+      toast.success(`Invoice ${sale.invoiceNo} completed`);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
         queryClient.invalidateQueries({ queryKey: ["pos-customers"] }),
@@ -191,251 +328,269 @@ export default function PosPage() {
     },
   });
 
-  const selectedCustomer = customers.find((c) => c.id === activeCustomerId) ?? null;
-  const paidNum = Math.max(0, Math.min(netTotal, Number(effectivePaidAmount) || 0));
-  const dueNum = Math.max(0, netTotal - paidNum);
-  const hasStockIssues = cart.some((row) => row.qty <= 0 || row.qty > row.currentStock);
-  const walkInDueBlocked = Boolean(selectedCustomer?.isWalkIn && dueNum > 0.005);
-
-  const canSubmit =
-    canCreateSale &&
-    cart.length > 0 &&
-    Boolean(activeCustomerId) &&
-    !hasStockIssues &&
-    !walkInDueBlocked;
+  if (!canCreateSale) {
+    return (
+      <Card>
+        <CardContent className="py-12 text-center text-sm text-muted-foreground">
+          You do not have permission (`sales:create`) to access POS billing.
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Quick POS Sale"
-        description="Single & Wholesale dual-mode billing with live suggested rates, manual price override, and instant Baki tracking."
-        actions={
-          <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-xs">
-            <button
-              type="button"
-              onClick={() => handleGlobalModeSwitch("SINGLE")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                defaultMode === "SINGLE"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Single (Retail)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleGlobalModeSwitch("BULK")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                defaultMode === "BULK"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Wholesale (Bulk)
-            </button>
-          </div>
-        }
-      />
-
-      {!canCreateSale ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            You do not have permission (`sales:create`) to create POS invoices.
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* Left: Product Picker & Cart */}
-          <div className="space-y-4 xl:col-span-8">
-            <Card>
-              <CardContent className="space-y-4 pt-5">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="Search product by name, Bengali name, SKU, or scan barcode..."
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && products[0] && products.length === 1) {
-                        e.preventDefault();
-                        addProductToCart(products[0]);
-                        setProductSearch("");
-                      }
-                    }}
-                    className="pl-9"
-                  />
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        {/* LEFT PANE: Current Sale & Checkout */}
+        <Card className="xl:col-span-6 flex flex-col">
+          <CardContent className="flex flex-1 flex-col gap-3 pt-4 pb-4">
+            {/* Top Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ShoppingCart className="size-4 text-primary" />
+                  <h1 className="text-sm font-extrabold text-foreground">Current Sale</h1>
+                  <Badge variant={defaultMode === "BULK" ? "warning" : "primary"}>
+                    {defaultMode === "BULK" ? "Wholesale" : "Single"}
+                  </Badge>
                 </div>
-
-                {productsLoading ? (
-                  <div className="py-6 text-center text-xs text-muted-foreground">
-                    Loading products...
-                  </div>
-                ) : products.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-muted-foreground">
-                    No active products matched your search.
-                  </div>
-                ) : (
-                  <div className="grid max-h-72 grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-                    {products.map((product) => {
-                      const stock = Number(product.currentStock);
-                      const outOfStock = stock <= 0;
-                      const suggested =
-                        defaultMode === "BULK"
-                          ? product.suggestedBulkPrice
-                          : product.suggestedSinglePrice;
-
-                      return (
-                        <button
-                          key={product.id}
-                          type="button"
-                          disabled={outOfStock}
-                          onClick={() => addProductToCart(product)}
-                          className="group flex flex-col justify-between rounded-xl border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
-                                {product.name}
-                              </span>
-                              <Plus className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-primary" />
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <span className="font-mono">{product.sku}</span>
-                              {product.barcode && (
-                                <span className="inline-flex items-center gap-0.5 font-mono">
-                                  <Barcode className="h-3 w-3" />
-                                  {product.barcode}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2 text-xs">
-                            <span className="font-mono font-bold text-primary">
-                              {formatCurrency(suggested)}
-                            </span>
-                            <Badge variant={outOfStock ? "destructive" : "neutral"}>
-                              {stock} {product.unitLabel}
-                            </Badge>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <ShoppingBag className="h-4 w-4 text-primary" />
-                  Invoice Cart ({cart.length} {cart.length === 1 ? "item" : "items"})
-                </h2>
-                {cart.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setCart([]);
-                      setPaidTouched(false);
-                    }}
-                  >
-                    Clear Cart
-                  </Button>
-                )}
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  {totalQty} qty · {cart.length} {cart.length === 1 ? "line" : "lines"}
+                  {selectedCustomer && (
+                    <>
+                      {" "}
+                      · <UserCheck className="inline size-3" /> {selectedCustomer.name}
+                    </>
+                  )}
+                </div>
               </div>
 
-              <PosCartTable
-                items={cart}
-                onChangeMode={(productId, mode) =>
-                  setCart((prev) =>
-                    prev.map((row) =>
-                      row.productId === productId
-                        ? {
-                            ...row,
-                            saleMode: mode,
-                            unitPrice:
-                              mode === "BULK" ? row.bulkSalePrice : row.singleSalePrice,
-                          }
-                        : row
-                    )
-                  )
-                }
-                onChangeQty={(productId, qty) =>
-                  setCart((prev) =>
-                    prev.map((row) => (row.productId === productId ? { ...row, qty } : row))
-                  )
-                }
-                onChangeUnitPrice={(productId, unitPrice) =>
-                  setCart((prev) =>
-                    prev.map((row) =>
-                      row.productId === productId ? { ...row, unitPrice } : row
-                    )
-                  )
-                }
-                onResetSuggestedPrice={(productId) =>
-                  setCart((prev) =>
-                    prev.map((row) =>
-                      row.productId === productId
-                        ? {
-                            ...row,
-                            unitPrice:
-                              row.saleMode === "BULK"
-                                ? row.bulkSalePrice
-                                : row.singleSalePrice,
-                          }
-                        : row
-                    )
-                  )
-                }
-                onRemoveItem={(productId) =>
-                  setCart((prev) => prev.filter((row) => row.productId !== productId))
-                }
-              />
-            </div>
-          </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Single vs Wholesale Mode Switch */}
+                <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleGlobalModeSwitch("SINGLE")}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      defaultMode === "SINGLE"
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleGlobalModeSwitch("BULK")}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      defaultMode === "BULK"
+                        ? "bg-amber-500 text-white shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Wholesale
+                  </button>
+                </div>
 
-          {/* Right: Checkout */}
-          <div className="xl:col-span-4">
-            <PosCheckoutCard
-              customers={customers}
-              customerId={activeCustomerId}
-              onCustomerChange={(id) => {
-                setSelectedCustomerId(id);
-                setOverrideCreditLimit(false);
-              }}
-              onOpenQuickAddCustomer={() => setQuickAddOpen(true)}
-              canQuickAddCustomer={canQuickAddCustomer}
-              subtotal={subtotal}
-              discountAmount={discountAmount}
-              onDiscountChange={setDiscountAmount}
-              paidAmount={effectivePaidAmount}
-              onPaidAmountChange={(val) => {
-                setPaidTouched(true);
-                setPaidAmountInput(val);
-              }}
-              paymentMethod={paymentMethod}
-              onPaymentMethodChange={setPaymentMethod}
-              referenceNo={referenceNo}
-              onReferenceNoChange={setReferenceNo}
-              notes={notes}
-              onNotesChange={setNotes}
-              overrideCreditLimit={overrideCreditLimit}
-              onOverrideCreditLimitChange={setOverrideCreditLimit}
-              canOverrideCreditLimit={canOverrideCreditLimit}
-              isSubmitting={createSaleMutation.isPending}
-              canSubmit={canSubmit}
-              errorMsg={submitError}
-              onSubmit={() => {
-                setSubmitError(null);
-                createSaleMutation.mutate();
-              }}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={cart.length === 0}
+                  onClick={handleHoldCart}
+                  title="Hold cart (F3)"
+                >
+                  <PauseCircle className="size-3.5" />
+                  Hold
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={heldCarts.length === 0}
+                  onClick={handleRecallLatest}
+                  title="Recall held cart (F4)"
+                >
+                  <PlayCircle className="size-3.5" />
+                  Recall{heldCarts.length > 0 ? ` (${heldCarts.length})` : ""}
+                </Button>
+              </div>
+            </div>
+
+            {/* Cart Table */}
+            <PosCartPane
+              items={cart}
+              onChangeMode={(productId, mode) =>
+                setCart((prev) =>
+                  prev.map((row) =>
+                    row.productId === productId
+                      ? {
+                          ...row,
+                          saleMode: mode,
+                          unitPrice:
+                            mode === "BULK" ? row.bulkSalePrice : row.singleSalePrice,
+                        }
+                      : row
+                  )
+                )
+              }
+              onChangeQty={(productId, qty) =>
+                setCart((prev) =>
+                  prev.map((row) => (row.productId === productId ? { ...row, qty } : row))
+                )
+              }
+              onChangeUnitPrice={(productId, unitPrice) =>
+                setCart((prev) =>
+                  prev.map((row) =>
+                    row.productId === productId ? { ...row, unitPrice } : row
+                  )
+                )
+              }
+              onResetSuggestedPrice={(productId) =>
+                setCart((prev) =>
+                  prev.map((row) =>
+                    row.productId === productId
+                      ? {
+                          ...row,
+                          unitPrice:
+                            row.saleMode === "BULK"
+                              ? row.bulkSalePrice
+                              : row.singleSalePrice,
+                        }
+                      : row
+                  )
+                )
+              }
+              onRemoveItem={(productId) =>
+                setCart((prev) => prev.filter((row) => row.productId !== productId))
+              }
             />
-          </div>
-        </div>
-      )}
+
+            {/* Totals & Actions Footer */}
+            <div className="mt-auto space-y-3 border-t border-border/70 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  Sub: <strong className="font-mono text-foreground">{formatCurrency(subtotal)}</strong>
+                  {" · "}
+                  Disc: <strong className="font-mono text-foreground">{formatCurrency(discountNum)}</strong>
+                </span>
+                <span className="text-[11px]">
+                  Buyer:{" "}
+                  <button
+                    type="button"
+                    onClick={() => setPayModalOpen(true)}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {selectedCustomer?.name || "Walk-in Customer"}
+                  </button>
+                </span>
+              </div>
+
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-extrabold text-foreground">Grand Total</span>
+                <span className="font-mono text-2xl font-black text-foreground">
+                  {formatCurrency(netTotal)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={cart.length === 0 || hasStockIssues}
+                  onClick={() => {
+                    setSubmitError(null);
+                    setPayModalOpen(true);
+                  }}
+                >
+                  <Banknote className="size-4" />
+                  Pay &amp; Checkout (F9)
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={cart.length === 0}
+                  onClick={handleClearCart}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/25"
+                >
+                  <Trash2 className="size-4" />
+                  Clear Sale
+                </Button>
+              </div>
+
+              {/* Compact Keyboard Shortcuts Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 rounded-xl bg-muted/35 px-3 py-2 text-[10px] text-muted-foreground">
+                <div><strong className="font-mono text-foreground">F2</strong> Scan / search focus</div>
+                <div><strong className="font-mono text-foreground">F3</strong> Hold current cart</div>
+                <div><strong className="font-mono text-foreground">F4</strong> Recall held cart</div>
+                <div><strong className="font-mono text-foreground">F9</strong> Pay &amp; print</div>
+                <div><strong className="font-mono text-foreground">Alt+M</strong> Single / Wholesale</div>
+                <div><strong className="font-mono text-foreground">Enter</strong> Quick add scan</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* RIGHT PANE: Product Catalog & Category Pills */}
+        <Card className="xl:col-span-6 flex flex-col">
+          <CardContent className="flex flex-1 flex-col pt-4 pb-4">
+            <PosCatalogPane
+              products={products}
+              categories={categories}
+              isLoading={productsLoading}
+              search={productSearch}
+              onSearchChange={setProductSearch}
+              selectedCategoryId={selectedCategoryId}
+              onCategoryChange={setSelectedCategoryId}
+              activeMode={defaultMode}
+              cartQtyMap={cartQtyMap}
+              searchInputRef={searchInputRef}
+              onAddProduct={(p) => addProductToCart(p)}
+              onScanSubmit={handleScanSubmit}
+            />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Checkout & Baki Settlement Modal */}
+      <PosPaymentModal
+        open={payModalOpen}
+        onClose={() => setPayModalOpen(false)}
+        customers={customers}
+        customerId={activeCustomerId}
+        onCustomerChange={(id) => {
+          setSelectedCustomerId(id);
+          setOverrideCreditLimit(false);
+        }}
+        onOpenQuickAddCustomer={() => setQuickAddOpen(true)}
+        canQuickAddCustomer={canQuickAddCustomer}
+        subtotal={subtotal}
+        discountAmount={discountAmount}
+        onDiscountChange={setDiscountAmount}
+        paidAmount={effectivePaidAmount}
+        onPaidAmountChange={(val) => {
+          setPaidTouched(true);
+          setPaidAmountInput(val);
+        }}
+        paymentMethod={paymentMethod}
+        onPaymentMethodChange={setPaymentMethod}
+        referenceNo={referenceNo}
+        onReferenceNoChange={setReferenceNo}
+        notes={notes}
+        onNotesChange={setNotes}
+        overrideCreditLimit={overrideCreditLimit}
+        onOverrideCreditLimitChange={setOverrideCreditLimit}
+        canOverrideCreditLimit={canOverrideCreditLimit}
+        isSubmitting={createSaleMutation.isPending}
+        canSubmit={canSubmit}
+        errorMsg={submitError}
+        onSubmit={() => {
+          setSubmitError(null);
+          createSaleMutation.mutate();
+        }}
+      />
 
       {quickAddOpen && (
         <CustomerFormModal
