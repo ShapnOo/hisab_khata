@@ -83,7 +83,6 @@ export const SIDEBAR_NAV: NavItem[] = [
         href: "/customers",
         permission: "customers:read",
         description: "Customer directory, credit limits & Baki ledger",
-        badge: "Slice 4",
       },
       {
         label: "Sales & Invoices",
@@ -96,8 +95,7 @@ export const SIDEBAR_NAV: NavItem[] = [
         label: "Baki & Payments",
         href: "/payments",
         permission: "payments:read",
-        description: "Multi-receive supplier vouchers live; customer Baki in Slice 4",
-        badge: "Baki: S4",
+        description: "Supplier payment vouchers & customer Baki collections",
       },
     ],
   },

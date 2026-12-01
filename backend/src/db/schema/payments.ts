@@ -51,6 +51,26 @@ export const customerPayments = pgTable(
   ],
 );
 
+export const customerPaymentAllocations = pgTable(
+  "customer_payment_allocations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    customerPaymentId: uuid("customer_payment_id")
+      .notNull()
+      .references(() => customerPayments.id, { onDelete: "cascade" }),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "restrict" }),
+    allocatedAmount: numeric("allocated_amount", { precision: 14, scale: 2 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_customer_pay_alloc_payment").on(table.customerPaymentId),
+    index("idx_customer_pay_alloc_sale").on(table.saleId),
+    check("chk_customer_pay_alloc_amount_pos", sql`${table.allocatedAmount} > 0`),
+  ],
+);
+
 export const supplierPayments = pgTable(
   "supplier_payments",
   {

@@ -50,11 +50,11 @@ const overviewKpis: KpiStatItem[] = [
   {
     label: "Customer Baki (Due)",
     value: "৳0.00",
-    delta: "Slice 4",
+    delta: "Live in /customers",
     up: false,
     icon: Wallet,
     tint: "warning",
-    subText: "Receivables Khata",
+    subText: "KPI rollup in Slice 5",
     sparkSeed: 3,
   },
   {
@@ -92,7 +92,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <div className="text-xs font-extrabold text-foreground">
-              Slices 1–3 Active: RBAC, Catalog, Stock-In &amp; Multi-Receive Payables
+              Slices 1–4 Active: RBAC, Catalog, Stock-In, Suppliers &amp; Customer Baki
             </div>
             <div className="text-[11px] text-muted-foreground font-medium">
               Signed in as <span className="font-bold text-foreground">{user?.name}</span> (
@@ -134,10 +134,26 @@ export default function DashboardPage() {
               Live Modules (Ready Now)
             </h2>
             <span className="px-2 py-0.5 rounded-full bg-success/15 text-success text-[10px] font-bold">
-              Slices 1–3 Complete
+              Slices 1–4 Complete
             </span>
           </div>
           <div className="space-y-2">
+            {hasPermission("customers:read") && (
+              <Link
+                href="/customers"
+                className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-all"
+              >
+                <div>
+                  <div className="text-xs font-bold text-foreground">
+                    Customers &amp; Baki Khata Collections
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Manage buyer credit limits, opening Baki dues &amp; collection receipts
+                  </div>
+                </div>
+                <ArrowRight className="size-4 text-primary shrink-0" />
+              </Link>
+            )}
             {hasPermission("purchases:create") && (
               <Link
                 href="/purchases/new"
@@ -244,15 +260,9 @@ export default function DashboardPage() {
           </div>
           <div className="grid grid-cols-1 gap-2.5 text-xs">
             <div className="p-3 rounded-xl border border-border/60 bg-muted/25">
-              <div className="font-bold text-foreground">Slice 4 · Customers &amp; Baki Khata</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">
-                Customer credit limits, due ledger &amp; Baki collection receipts
-              </div>
-            </div>
-            <div className="p-3 rounded-xl border border-border/60 bg-muted/25">
               <div className="font-bold text-foreground">Slice 5 · Dual-Mode POS &amp; Reports</div>
               <div className="text-[11px] text-muted-foreground mt-0.5">
-                Single vs. Wholesale billing with manual unit price input, invoice print &amp; analytics
+                Single vs. Wholesale billing with manual unit price input, invoice print, profit variance &amp; live dashboard KPIs
               </div>
             </div>
           </div>

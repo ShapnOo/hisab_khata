@@ -7,6 +7,8 @@ import { dec, toMoneyString, toQtyString } from "../../common/utils/decimal.js";
 import {
   brands,
   categories,
+  customerPayments,
+  customers,
   products,
   purchaseItems,
   purchases,
@@ -57,17 +59,6 @@ async function findOrCreateCategory(
 export async function seedDemoBusinessData(): Promise<void> {
   await seedCoreRbacAndOwner();
 
-  const existingDemo = await db
-    .select({ id: purchases.id })
-    .from(purchases)
-    .where(eq(purchases.purchaseNo, "PUR-DEMO-1001"))
-    .limit(1);
-
-  if (existingDemo.length > 0) {
-    logger.info("Demo data already seeded (PUR-DEMO-1001 exists); skipping duplicate creation");
-    return;
-  }
-
   const ownerEmail = env.SEED_OWNER_EMAIL.trim().toLowerCase();
   const ownerRows = await db
     .select({ id: users.id })
@@ -78,6 +69,16 @@ export async function seedDemoBusinessData(): Promise<void> {
   if (!actorId) {
     throw new Error("Seed owner account missing; run seedCoreRbacAndOwner first");
   }
+
+  const existingDemo = await db
+    .select({ id: purchases.id })
+    .from(purchases)
+    .where(eq(purchases.purchaseNo, "PUR-DEMO-1001"))
+    .limit(1);
+
+  if (existingDemo.length > 0) {
+    logger.info("Inventory demo data already seeded (PUR-DEMO-1001 exists); skipping");
+  } else {
 
   // 1. Brands
   const brandSamsung = await findOrCreateBrand("Samsung", "Official adapters and accessories");
@@ -556,6 +557,90 @@ export async function seedDemoBusinessData(): Promise<void> {
   });
 
   logger.info("Seeded realistic demo brands, categories, products, stock-ins, and supplier payments");
+  }
+
+  // 6. Seed Demo Customers & Baki Collection Receipt cleanly (idempotent)
+  const existingBakiDemo = await db
+    .select({ id: customerPayments.id })
+    .from(customerPayments)
+    .where(eq(customerPayments.receiptNo, "RCP-DEMO-3001"))
+    .limit(1);
+
+  if (existingBakiDemo.length > 0) {
+    logger.info("Customer & Baki demo data already seeded (RCP-DEMO-3001 exists); skipping");
+    return;
+  }
+
+  const findOrCreateDemoCustomer = async (seed: {
+    name: string;
+    phone: string;
+    customerType: "RETAIL" | "WHOLESALE" | "BOTH";
+    address: string;
+    creditLimit: string | null;
+    openingDue: string;
+    currentDue: string;
+    notes: string;
+  }) => {
+    const found = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.phone, seed.phone))
+      .limit(1);
+    if (found[0]) return found[0].id;
+
+    const inserted = await db
+      .insert(customers)
+      .values({ ...seed, isWalkIn: false, createdBy: actorId })
+      .returning({ id: customers.id });
+    return inserted[0]!.id;
+  };
+
+  const custKarimId = await findOrCreateDemoCustomer({
+    name: "Karim Telecom",
+    phone: "01722334455",
+    customerType: "RETAIL",
+    address: "Mirpur-10 Golchattar, Dhaka",
+    creditLimit: "10000.00",
+    openingDue: "4500.00",
+    currentDue: "3000.00",
+    notes: "Regular retail phone shop Baki account",
+  });
+
+  await findOrCreateDemoCustomer({
+    name: "Bhai Bhai Mobile House",
+    phone: "01833445566",
+    customerType: "WHOLESALE",
+    address: "Bashundhara City, Level-1 Block-D",
+    creditLimit: "50000.00",
+    openingDue: "18000.00",
+    currentDue: "18000.00",
+    notes: "Weekly bulk wholesale buyer",
+  });
+
+  await findOrCreateDemoCustomer({
+    name: "Habib Gadget & Telecom",
+    phone: "01944556677",
+    customerType: "BOTH",
+    address: "Uttara Sector-7, Mascot Plaza",
+    creditLimit: null,
+    openingDue: "0.00",
+    currentDue: "0.00",
+    notes: "Trusted corporate/mixed buyer (unlimited limit)",
+  });
+
+  await db.insert(customerPayments).values({
+    receiptNo: "RCP-DEMO-3001",
+    customerId: custKarimId,
+    saleId: null,
+    amount: "1500.00",
+    paymentMethod: "BKASH",
+    referenceNo: "BKX88011",
+    notes: "Partial collection against opening Baki balance",
+    status: "COMPLETED",
+    receivedBy: actorId,
+  });
+
+  logger.info("Seeded realistic demo customers and Baki collection receipt");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]!).href) {

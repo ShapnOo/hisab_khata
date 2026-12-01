@@ -134,3 +134,4 @@ export const auditService = {
 
 export * from "./products.service";
 export * from "./purchases.service";
+export * from "./customers.service";

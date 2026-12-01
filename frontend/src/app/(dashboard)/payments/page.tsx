@@ -2,54 +2,86 @@
 
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, Eye, Receipt, Users } from "lucide-react";
+import { Banknote, Eye, Receipt, Users, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
-import { UpcomingSliceCard } from "@/components/shared/UpcomingSliceCard";
+import { CollectBakiModal } from "@/features/customers/CollectBakiModal";
+import { CustomerReceiptModal } from "@/features/customers/CustomerReceiptModal";
 import { PurchaseDetailModal } from "@/features/purchases/PurchaseDetailModal";
 import { MultiReceivePayModal } from "@/features/suppliers/MultiReceivePayModal";
 import { VoucherDetailModal } from "@/features/suppliers/VoucherDetailModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
-import { supplierPaymentsService, suppliersService } from "@/services";
-import type { SupplierPaymentListItem } from "@/types/api";
+import {
+  customerPaymentsService,
+  customersService,
+  supplierPaymentsService,
+  suppliersService,
+} from "@/services";
+import type { CustomerPaymentListItem, SupplierPaymentListItem } from "@/types/api";
 
 export default function PaymentsPage() {
   const { hasPermission } = useAuth();
 
   const [activeTab, setActiveTab] = useState<"supplier" | "customer">("supplier");
-  const [page, setPage] = useState(1);
-  const [supplierId, setSupplierId] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
 
+  // Supplier Payments state
+  const [supPage, setSupPage] = useState(1);
+  const [supplierId, setSupplierId] = useState("");
+  const [supStatusFilter, setSupStatusFilter] = useState("");
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [detailPaymentId, setDetailPaymentId] = useState<string | null>(null);
   const [detailPurchaseId, setDetailPurchaseId] = useState<string | null>(null);
 
+  // Customer Baki Collections state
+  const [custPage, setCustPage] = useState(1);
+  const [customerId, setCustomerId] = useState("");
+  const [custStatusFilter, setCustStatusFilter] = useState("");
+  const [collectModalOpen, setCollectModalOpen] = useState(false);
+  const [detailReceiptId, setDetailReceiptId] = useState<string | null>(null);
+
   const canPaySupplier = hasPermission("payments:pay_supplier");
-  const canVoidPayment = hasPermission("purchases:void");
+  const canCollectBaki = hasPermission("payments:collect");
   const canVoidPurchase = hasPermission("purchases:void");
   const canAttachPurchase = hasPermission("purchases:update");
+  const canVoidSaleReceipt = hasPermission("sales:void");
 
   const suppliersQuery = useQuery({
     queryKey: ["suppliers", "payments-filter"],
     queryFn: () => suppliersService.list({ limit: 100 }),
   });
 
-  const paymentsQuery = useQuery({
-    queryKey: ["supplier-payments", { page, supplierId, statusFilter }],
+  const customersQuery = useQuery({
+    queryKey: ["customers", "payments-filter"],
+    queryFn: () => customersService.list({ limit: 100 }),
+  });
+
+  const supplierPaymentsQuery = useQuery({
+    queryKey: ["supplier-payments", { supPage, supplierId, supStatusFilter }],
     queryFn: () =>
       supplierPaymentsService.list({
-        page,
+        page: supPage,
         limit: 15,
         supplierId: supplierId || undefined,
-        status: statusFilter || undefined,
+        status: supStatusFilter || undefined,
       }),
     enabled: activeTab === "supplier",
+  });
+
+  const customerPaymentsQuery = useQuery({
+    queryKey: ["customer-payments", { custPage, customerId, custStatusFilter }],
+    queryFn: () =>
+      customerPaymentsService.list({
+        page: custPage,
+        limit: 15,
+        customerId: customerId || undefined,
+        status: custStatusFilter || undefined,
+      }),
+    enabled: activeTab === "customer",
   });
 
   const supplierOptions = useMemo(
@@ -62,7 +94,19 @@ export default function PaymentsPage() {
     [suppliersQuery.data],
   );
 
-  const columns: DataTableColumn<SupplierPaymentListItem>[] = [
+  const customerOptions = useMemo(
+    () =>
+      (customersQuery.data?.data ?? [])
+        .filter((c) => !c.isWalkIn)
+        .map((c) => ({
+          value: c.id,
+          label: c.name,
+          sublabel: c.phone ?? c.customerType,
+        })),
+    [customersQuery.data],
+  );
+
+  const supplierColumns: DataTableColumn<SupplierPaymentListItem>[] = [
     {
       key: "voucher",
       header: "Voucher No",
@@ -130,17 +174,94 @@ export default function PaymentsPage() {
     },
   ];
 
+  const customerColumns: DataTableColumn<CustomerPaymentListItem>[] = [
+    {
+      key: "receipt",
+      header: "Receipt No",
+      render: (pm) => <span className="font-mono font-bold text-primary">{pm.receiptNo}</span>,
+    },
+    {
+      key: "paidAt",
+      header: "Collected At",
+      render: (pm) => <span className="text-muted-foreground">{formatDateTime(pm.paidAt)}</span>,
+    },
+    {
+      key: "customer",
+      header: "Customer",
+      render: (pm) => (
+        <div>
+          <p className="font-semibold text-foreground">{pm.customerName}</p>
+          <p className="text-[10px] text-muted-foreground">{pm.customerPhone || pm.customerType}</p>
+        </div>
+      ),
+    },
+    {
+      key: "method",
+      header: "Method",
+      render: (pm) => (
+        <div className="flex items-center gap-1.5">
+          <Badge variant="info">{pm.paymentMethod}</Badge>
+          {pm.invoiceCount > 0 ? (
+            <Badge variant="neutral">{pm.invoiceCount} inv</Badge>
+          ) : (
+            <Badge variant="neutral">Khata Baki</Badge>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "amount",
+      header: "Collected",
+      align: "right",
+      render: (pm) => (
+        <span className="tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+          {formatCurrency(pm.amount)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (pm) => (
+        <Badge variant={pm.status === "VOIDED" ? "destructive" : "success"}>{pm.status}</Badge>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (pm) => (
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={(e) => {
+            e.stopPropagation();
+            setDetailReceiptId(pm.id);
+          }}
+        >
+          <Eye className="size-3.5" />
+          Details
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
         icon={Receipt}
         title="Payments & Baki Ledger"
-        subtitle="Multi-receive supplier payment vouchers (live) & customer Baki collections (Slice 4)"
+        subtitle="Settle multi-receive supplier vouchers and collect customer Baki receipts"
         actions={
           activeTab === "supplier" && canPaySupplier ? (
             <Button size="sm" onClick={() => setPayModalOpen(true)}>
               <Banknote className="size-4" />
               New Multi-Receive Payment
+            </Button>
+          ) : activeTab === "customer" && canCollectBaki ? (
+            <Button size="sm" onClick={() => setCollectModalOpen(true)}>
+              <Wallet className="size-4" />
+              Collect Customer Baki
             </Button>
           ) : undefined
         }
@@ -161,20 +282,17 @@ export default function PaymentsPage() {
           onClick={() => setActiveTab("customer")}
         >
           <Users className="size-4" />
-          Customer Baki Collection
-          <Badge variant="neutral" className="ml-1">
-            Slice 4
-          </Badge>
+          Customer Baki Collections
         </Button>
       </div>
 
       {activeTab === "supplier" ? (
         <DataTable
           ariaLabel="Supplier payment vouchers"
-          columns={columns}
-          rows={paymentsQuery.data?.data ?? []}
+          columns={supplierColumns}
+          rows={supplierPaymentsQuery.data?.data ?? []}
           rowKey={(pm) => pm.id}
-          isLoading={paymentsQuery.isLoading}
+          isLoading={supplierPaymentsQuery.isLoading}
           filters={
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-56">
@@ -183,7 +301,7 @@ export default function PaymentsPage() {
                   value={supplierId}
                   onChange={(val) => {
                     setSupplierId(val);
-                    setPage(1);
+                    setSupPage(1);
                   }}
                   placeholder="All Suppliers"
                   searchPlaceholder="Filter supplier..."
@@ -193,10 +311,10 @@ export default function PaymentsPage() {
 
               <Select
                 aria-label="Voucher status"
-                value={statusFilter}
+                value={supStatusFilter}
                 onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
+                  setSupStatusFilter(e.target.value);
+                  setSupPage(1);
                 }}
                 className="w-36 h-9"
               >
@@ -206,16 +324,53 @@ export default function PaymentsPage() {
               </Select>
             </div>
           }
-          pagination={paymentsQuery.data?.meta}
-          onPageChange={setPage}
+          pagination={supplierPaymentsQuery.data?.meta}
+          onPageChange={setSupPage}
           onRowClick={(pm) => setDetailPaymentId(pm.id)}
           emptyMessage="No supplier payment vouchers generated yet."
         />
       ) : (
-        <UpcomingSliceCard
-          slice="Slice 4"
-          title="Customer Baki Collections"
-          description="Collect customer Baki dues across unpaid sales invoices and print customer ledger receipts — coming next in Slice 4."
+        <DataTable
+          ariaLabel="Customer Baki collection receipts"
+          columns={customerColumns}
+          rows={customerPaymentsQuery.data?.data ?? []}
+          rowKey={(pm) => pm.id}
+          isLoading={customerPaymentsQuery.isLoading}
+          filters={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-56">
+                <SearchableSelect
+                  options={customerOptions}
+                  value={customerId}
+                  onChange={(val) => {
+                    setCustomerId(val);
+                    setCustPage(1);
+                  }}
+                  placeholder="All Customers"
+                  searchPlaceholder="Filter customer..."
+                  clearable
+                />
+              </div>
+
+              <Select
+                aria-label="Receipt status"
+                value={custStatusFilter}
+                onChange={(e) => {
+                  setCustStatusFilter(e.target.value);
+                  setCustPage(1);
+                }}
+                className="w-36 h-9"
+              >
+                <option value="">All Status</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="VOIDED">Voided</option>
+              </Select>
+            </div>
+          }
+          pagination={customerPaymentsQuery.data?.meta}
+          onPageChange={setCustPage}
+          onRowClick={(pm) => setDetailReceiptId(pm.id)}
+          emptyMessage="No customer Baki receipts recorded yet."
         />
       )}
 
@@ -227,9 +382,17 @@ export default function PaymentsPage() {
         />
       )}
 
+      {collectModalOpen && (
+        <CollectBakiModal
+          key="payments-page-collect-baki"
+          open={collectModalOpen}
+          onClose={() => setCollectModalOpen(false)}
+        />
+      )}
+
       <VoucherDetailModal
         paymentId={detailPaymentId}
-        canVoid={canVoidPayment}
+        canVoid={canVoidPurchase}
         onClose={() => setDetailPaymentId(null)}
         onOpenPurchase={(purId) => setDetailPurchaseId(purId)}
       />
@@ -241,6 +404,12 @@ export default function PaymentsPage() {
         canPay={canPaySupplier}
         onClose={() => setDetailPurchaseId(null)}
         onOpenPayment={(pmId) => setDetailPaymentId(pmId)}
+      />
+
+      <CustomerReceiptModal
+        paymentId={detailReceiptId}
+        canVoid={canVoidSaleReceipt}
+        onClose={() => setDetailReceiptId(null)}
       />
     </div>
   );

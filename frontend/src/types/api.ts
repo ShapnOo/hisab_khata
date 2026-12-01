@@ -281,3 +281,79 @@ export interface SupplierPaymentDetail extends SupplierPaymentListItem {
     allocatedAmount: string;
   }>;
 }
+
+export type CustomerType = "RETAIL" | "WHOLESALE" | "BOTH";
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  phone: string | null;
+  customerType: CustomerType;
+  address: string | null;
+  creditLimit: string | null;
+  openingDue: string;
+  currentDue: string;
+  isWalkIn: boolean;
+  isActive: boolean;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnpaidSaleSummary {
+  id: string;
+  invoiceNo: string;
+  defaultSaleMode: "SINGLE" | "BULK";
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: "PAID" | "PARTIAL" | "DUE";
+  createdAt: string;
+}
+
+export interface CustomerSaleListItem extends UnpaidSaleSummary {
+  status: "COMPLETED" | "VOIDED";
+}
+
+export interface CustomerPaymentListItem {
+  id: string;
+  receiptNo: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerType: CustomerType;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  referenceNo: string | null;
+  status: "COMPLETED" | "VOIDED";
+  receivedByName: string;
+  paidAt: string;
+  invoiceCount: number;
+}
+
+export interface CustomerLedgerResponse {
+  customer: CustomerRecord;
+  openInvoiceDueTotal: string;
+  unallocatedDue: string;
+  unpaidSales: UnpaidSaleSummary[];
+  recentSales: CustomerSaleListItem[];
+  recentPayments: CustomerPaymentListItem[];
+}
+
+export interface CustomerPaymentDetail extends CustomerPaymentListItem {
+  notes: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  allocatedInvoiceTotal: string;
+  generalCollectedAmount: string;
+  allocations: Array<{
+    id: string;
+    saleId: string;
+    invoiceNo: string;
+    defaultSaleMode: "SINGLE" | "BULK";
+    saleDate: string;
+    saleTotal: string;
+    saleDueAfter: string;
+    allocatedAmount: string;
+  }>;
+}
