@@ -71,7 +71,7 @@ export default function PurchasesPage() {
     queryFn: () =>
       purchasesService.list({
         page,
-        limit: 15,
+        limit: 25,
         search: debouncedSearch.trim() || undefined,
         supplierId: supplierId || undefined,
         paymentStatus: paymentStatus || undefined,

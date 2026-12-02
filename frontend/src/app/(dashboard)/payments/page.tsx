@@ -91,7 +91,7 @@ export default function PaymentsPage() {
     queryFn: () =>
       supplierPaymentsService.list({
         page: supPage,
-        limit: 15,
+        limit: 25,
         search: debouncedSupSearch.trim() || undefined,
         supplierId: supplierId || undefined,
         paymentMethod: supMethod || undefined,
@@ -110,7 +110,7 @@ export default function PaymentsPage() {
     queryFn: () =>
       customerPaymentsService.list({
         page: custPage,
-        limit: 15,
+        limit: 25,
         search: debouncedCustSearch.trim() || undefined,
         customerId: customerId || undefined,
         paymentMethod: custMethod || undefined,

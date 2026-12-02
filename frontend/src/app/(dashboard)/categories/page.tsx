@@ -66,7 +66,7 @@ export default function CategoriesPage() {
     queryFn: () =>
       categoriesService.list({
         page: catPage,
-        limit: 15,
+        limit: 25,
         onlyParents: true,
         search: debouncedCatSearch.trim() || undefined,
         sortBy: catSortBy,
@@ -83,7 +83,7 @@ export default function CategoriesPage() {
     queryFn: () =>
       categoriesService.list({
         page: subPage,
-        limit: 15,
+        limit: 25,
         onlySubcategories: true,
         sortBy: subSortBy,
         parentId: selectedParentId ?? undefined,
@@ -97,7 +97,7 @@ export default function CategoriesPage() {
     queryFn: () =>
       brandsService.list({
         page: brandPage,
-        limit: 15,
+        limit: 25,
         search: debouncedBrandSearch.trim() || undefined,
       }),
     enabled: activeTab === "brands",

@@ -54,7 +54,7 @@ export default function ExpensesPage() {
     queryFn: () =>
       expensesService.list({
         page,
-        limit: 20,
+        limit: 25,
         search: search.trim() || undefined,
         category: category || undefined,
         status: status || undefined,

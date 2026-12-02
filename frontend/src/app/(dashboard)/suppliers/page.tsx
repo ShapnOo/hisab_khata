@@ -57,7 +57,7 @@ export default function SuppliersPage() {
     queryFn: () =>
       suppliersService.list({
         page,
-        limit: 15,
+        limit: 25,
         search: search.trim() || undefined,
         isActive: isActiveFilter || undefined,
         withPayableOnly,

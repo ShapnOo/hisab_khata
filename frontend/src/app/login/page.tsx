@@ -73,7 +73,9 @@ export default function LoginPage() {
       } else {
         const sp = new URLSearchParams(window.location.search);
         if (sp.get("reauth") === "1") {
-          setErrorMsg("Your session expired or could not be verified. Please sign in again.");
+          setErrorMsg("Your session expired. Please sign in again.");
+          // Clean ?reauth=1 from the address bar so refreshing /login doesn't keep showing it
+          window.history.replaceState(null, "", "/login");
         }
       }
     });
@@ -280,7 +282,10 @@ export default function LoginPage() {
                 enterKeyHint="done"
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) updateError(null);
+                }}
                 placeholder="Enter your password"
                 leftIcon={<Lock className="size-4" />}
                 className="h-11 text-sm"

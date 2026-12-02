@@ -43,7 +43,7 @@ export default function UsersManagementPage() {
     queryFn: () =>
       usersService.list({
         page,
-        limit: 15,
+        limit: 25,
         search: search.trim() || undefined,
         roleCode: roleFilter || undefined,
       }),

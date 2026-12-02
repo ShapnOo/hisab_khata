@@ -79,7 +79,7 @@ export default function ProductsPage() {
     queryFn: () =>
       productsService.list({
         page,
-        limit: 15,
+        limit: 25,
         search: debouncedSearch.trim() || undefined,
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,

@@ -137,12 +137,20 @@ export function DataTable<T>({
         </table>
       </div>
 
-      {pagination && pagination.totalPages > 1 && onPageChange && (
-        <div className="px-4 py-3 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
+      {pagination && pagination.total > 0 && onPageChange && (
+        <div className="px-4 py-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
-            Page <strong className="text-foreground">{pagination.page}</strong> of{" "}
-            <strong className="text-foreground">{pagination.totalPages}</strong> ({pagination.total}{" "}
-            total)
+            Showing{" "}
+            <strong className="text-foreground">
+              {(pagination.page - 1) * pagination.limit + 1}
+            </strong>
+            –
+            <strong className="text-foreground">
+              {Math.min(pagination.page * pagination.limit, pagination.total)}
+            </strong>{" "}
+            of <strong className="text-foreground">{pagination.total}</strong> · Page{" "}
+            <strong className="text-foreground">{pagination.page}</strong> of{" "}
+            <strong className="text-foreground">{pagination.totalPages}</strong>
           </span>
           <div className="flex items-center gap-2">
             <Button

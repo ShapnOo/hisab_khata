@@ -38,7 +38,7 @@ export default function AuditLogsPage() {
     queryFn: () =>
       auditService.list({
         page,
-        limit: 20,
+        limit: 25,
         severity: severity || undefined,
         action: actionFilter.trim() || undefined,
         from: fromDate || undefined,

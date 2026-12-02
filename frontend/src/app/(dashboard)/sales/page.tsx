@@ -65,7 +65,7 @@ export default function SalesPage() {
     queryFn: () =>
       salesService.list({
         page,
-        limit: 20,
+        limit: 25,
         search: debouncedSearch.trim() || undefined,
         customerId: customerId || undefined,
         defaultSaleMode: saleMode,

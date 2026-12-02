@@ -52,7 +52,7 @@ export default function CustomersPage() {
     queryFn: () =>
       customersService.list({
         page,
-        limit: 15,
+        limit: 25,
         search: search.trim() || undefined,
         customerType: customerType || undefined,
         isActive: isActiveFilter || undefined,

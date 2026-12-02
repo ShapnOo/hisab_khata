@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useRouter, usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authService } from "@/services";
+import { ApiClientError } from "@/services/apiClient";
 import type { AuthUser } from "@/types/api";
 
 interface AuthContextValue {
@@ -22,19 +23,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const isLoginPage = pathname === "/login";
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => authService.me(),
     enabled: !isLoginPage,
-    retry: false,
+    retry: (failureCount, err) => {
+      if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
+        return false;
+      }
+      return failureCount < 1;
+    },
     staleTime: 60_000,
   });
 
   useEffect(() => {
-    if (!isLoginPage && isError) {
+    if (
+      !isLoginPage &&
+      isError &&
+      error instanceof ApiClientError &&
+      (error.status === 401 || error.status === 403)
+    ) {
       router.replace("/login?reauth=1");
     }
-  }, [isError, isLoginPage, router]);
+  }, [error, isError, isLoginPage, router]);
 
   const user = data ?? null;
 
@@ -61,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Even if session/CSRF already expired, force client-side re-auth & cookie cleanup
     } finally {
       queryClient.clear();
-      router.replace("/login?reauth=1");
+      router.replace("/login");
     }
   }, [queryClient, router]);
 
