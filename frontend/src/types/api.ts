@@ -864,6 +864,13 @@ export interface BillSubmissionItem {
   id: string;
   purchaseId: string;
   purchaseNo: string;
+  purchaseDate: string;
+  supplierName: string;
+  supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
   productId: string;
   productName: string;
   productSku: string;
@@ -882,7 +889,13 @@ export interface BillSubmissionAttachment {
   id: string;
   purchaseId: string;
   purchaseNo: string;
+  purchaseDate: string;
   supplierName: string;
+  supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
   originalFilename: string;
   mimeType: string;
   fileSizeBytes: number;

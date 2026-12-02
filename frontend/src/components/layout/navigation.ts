@@ -68,6 +68,12 @@ export const SIDEBAR_NAV: NavItem[] = [
         description: "Record new supplier purchase & add stock",
       },
       {
+        label: "Bill Submission",
+        href: "/bill-submissions",
+        permission: "purchases:read",
+        description: "Combine supplier receives into a bill for Accounts with attachments",
+      },
+      {
         label: "Suppliers & Payables",
         href: "/suppliers",
         permission: "suppliers:read",

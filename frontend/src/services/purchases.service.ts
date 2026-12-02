@@ -267,14 +267,16 @@ export const billSubmissionsService = {
     from?: string;
     to?: string;
   }) {
+    const sp = new URLSearchParams();
+    sp.set("limit", String(params?.limit ?? 25));
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.search) sp.set("search", params.search);
+    if (params?.supplierId) sp.set("supplierId", params.supplierId);
+    if (params?.status) sp.set("status", params.status);
+    if (params?.from) sp.set("from", params.from);
+    if (params?.to) sp.set("to", params.to);
     const res = await apiRequest<import("@/types/api").BillSubmissionListItem[]>(
-      "/api/v1/bill-submissions",
-      {
-        query: {
-          limit: 25,
-          ...params,
-        },
-      },
+      `/api/v1/bill-submissions?${sp.toString()}`,
     );
     return res;
   },
@@ -304,7 +306,7 @@ export const billSubmissionsService = {
 
   async updateStatus(
     submissionId: string,
-    status: "SUBMITTED" | "APPROVED" | "PAID",
+    status: "APPROVED" | "PAID",
   ) {
     const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
       `/api/v1/bill-submissions/${submissionId}/status`,
@@ -316,12 +318,12 @@ export const billSubmissionsService = {
     return res.data;
   },
 
-  async void(submissionId: string, reason: string, password: string) {
+  async void(submissionId: string, reason: string) {
     const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
       `/api/v1/bill-submissions/${submissionId}/void`,
       {
         method: "POST",
-        body: { reason, password },
+        body: { reason },
       },
     );
     return res.data;

@@ -379,4 +379,9 @@ dialog::backdrop {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
 }
