@@ -19,6 +19,7 @@ import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { CustomerReceiptModal } from "@/features/customers/CustomerReceiptModal";
 import { PurchaseDetailModal } from "@/features/purchases/PurchaseDetailModal";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
+import { ProfitPaymentDetailModal } from "@/features/suppliers/ProfitPaymentDetailModal";
 import { VoucherDetailModal } from "@/features/suppliers/VoucherDetailModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
@@ -35,6 +36,8 @@ type ReportTab =
   | "customer_statement"
   | "supplier_payables"
   | "supplier_statement"
+  | "landed_cost_payments"
+  | "profit_payments"
   | "stock"
   | "variance";
 
@@ -54,6 +57,16 @@ const TABS: Array<{ id: ReportTab; label: string; title: string }> = [
     id: "supplier_statement",
     label: "Supplier-Wise",
     title: "Supplier-Wise Payment & Payable Statement",
+  },
+  {
+    id: "landed_cost_payments",
+    label: "Landed Cost Payment",
+    title: "Supplier Landed Cost & Payment Report",
+  },
+  {
+    id: "profit_payments",
+    label: "Profit Payment",
+    title: "Multi-Challan Profit Payment Report",
   },
   { id: "stock", label: "Stock Valuation", title: "Inventory Stock Valuation Report" },
   { id: "variance", label: "Price Variance & Staff", title: "Price Variance & Staff Collections" },
@@ -75,6 +88,7 @@ export default function ReportsPage() {
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(null);
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
+  const [selectedProfitPaymentId, setSelectedProfitPaymentId] = useState<string | null>(null);
 
   const profitQuery = useQuery({
     queryKey: ["profit-variance-report", fromDate, toDate, saleMode],
@@ -99,7 +113,9 @@ export default function ReportsPage() {
       canViewProfit &&
       activeTab !== "variance" &&
       activeTab !== "customer_statement" &&
-      activeTab !== "supplier_statement",
+      activeTab !== "supplier_statement" &&
+      activeTab !== "landed_cost_payments" &&
+      activeTab !== "profit_payments",
   });
 
   const customersQuery = useQuery({
@@ -124,6 +140,11 @@ export default function ReportsPage() {
     enabled: canViewProfit && activeTab === "customer_statement",
   });
 
+  const isSupplierTab =
+    activeTab === "supplier_statement" ||
+    activeTab === "landed_cost_payments" ||
+    activeTab === "profit_payments";
+
   const suppliersQuery = useQuery({
     queryKey: ["report-suppliers-list", supplierSearch],
     queryFn: () =>
@@ -131,7 +152,7 @@ export default function ReportsPage() {
         limit: 100,
         search: supplierSearch.trim() || undefined,
       }),
-    enabled: canViewProfit && activeTab === "supplier_statement",
+    enabled: canViewProfit && isSupplierTab,
   });
 
   const supplierStatementQuery = useQuery({
@@ -143,6 +164,28 @@ export default function ReportsPage() {
         to: toDate || undefined,
       }),
     enabled: canViewProfit && activeTab === "supplier_statement",
+  });
+
+  const landedCostQuery = useQuery({
+    queryKey: ["landed-cost-payments-report", selectedSupplierId, fromDate, toDate],
+    queryFn: () =>
+      reportsService.getLandedCostPaymentsReport({
+        supplierId: selectedSupplierId || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      }),
+    enabled: canViewProfit && activeTab === "landed_cost_payments",
+  });
+
+  const profitPaymentsReportQuery = useQuery({
+    queryKey: ["profit-payments-report", selectedSupplierId, fromDate, toDate],
+    queryFn: () =>
+      reportsService.getProfitPaymentsReport({
+        supplierId: selectedSupplierId || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      }),
+    enabled: canViewProfit && activeTab === "profit_payments",
   });
 
   const activeTabMeta = TABS.find((t) => t.id === activeTab)!;
@@ -230,18 +273,26 @@ export default function ReportsPage() {
   const biz = businessQuery.data;
   const custStmt = customerStatementQuery.data;
   const supStmt = supplierStatementQuery.data;
+  const landedCostRpt = landedCostQuery.data;
+  const profitPayRpt = profitPaymentsReportQuery.data;
   const needsProfit = activeTab === "pnl" || activeTab === "variance";
   const needsBusiness =
     activeTab !== "variance" &&
     activeTab !== "customer_statement" &&
-    activeTab !== "supplier_statement";
+    activeTab !== "supplier_statement" &&
+    activeTab !== "landed_cost_payments" &&
+    activeTab !== "profit_payments";
   const needsCustomerStmt = activeTab === "customer_statement";
   const needsSupplierStmt = activeTab === "supplier_statement";
+  const needsLandedCost = activeTab === "landed_cost_payments";
+  const needsProfitPay = activeTab === "profit_payments";
   const isTabReady =
     (!needsProfit || Boolean(pv)) &&
     (!needsBusiness || Boolean(biz && totals)) &&
     (!needsCustomerStmt || Boolean(custStmt)) &&
-    (!needsSupplierStmt || Boolean(supStmt));
+    (!needsSupplierStmt || Boolean(supStmt)) &&
+    (!needsLandedCost || Boolean(landedCostRpt)) &&
+    (!needsProfitPay || Boolean(profitPayRpt));
 
   const filterLabel = [
     activeTab === "customer_statement" && selectedCustomerName
@@ -249,14 +300,14 @@ export default function ReportsPage() {
       : activeTab === "customer_statement"
         ? "Customer: All Customers"
         : null,
-    activeTab === "supplier_statement" && selectedSupplierName
+    isSupplierTab && selectedSupplierName
       ? `Supplier: ${selectedSupplierName}`
-      : activeTab === "supplier_statement"
+      : isSupplierTab
         ? "Supplier: All Suppliers"
         : null,
     fromDate ? `From: ${fromDate}` : "All Time",
     toDate ? `To: ${toDate}` : null,
-    activeTab !== "supplier_statement"
+    !isSupplierTab
       ? saleMode
         ? `Mode: ${saleMode === "BULK" ? "Wholesale" : "Single"}`
         : "Mode: All"
@@ -338,7 +389,7 @@ export default function ReportsPage() {
               />
             </div>
           )}
-          {activeTab === "supplier_statement" && (
+          {isSupplierTab && (
             <div className="w-64">
               <SearchableSelect
                 options={supplierOptions}
@@ -357,7 +408,7 @@ export default function ReportsPage() {
           <div className="w-40">
             <DatePicker value={toDate} onChange={setToDate} placeholder="To date" />
           </div>
-          {activeTab !== "supplier_statement" && (
+          {!isSupplierTab && (
             <div className="w-40">
               <Select
                 value={saleMode}
@@ -1784,6 +1835,251 @@ export default function ReportsPage() {
                 )}
               </div>
             )}
+
+            {activeTab === "landed_cost_payments" && landedCostRpt && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">Purchase Cost ({landedCostRpt.summary.receiveCount})</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(landedCostRpt.summary.totalPurchaseCost)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">Other Costing</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(landedCostRpt.summary.totalOtherCost)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
+                    <p className="text-[11px] font-medium text-primary">Total Landed Cost</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-primary">
+                      {formatCurrency(landedCostRpt.summary.totalLandedCost)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+                    <p className="text-[11px] text-slate-500">Total Paid</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-emerald-700">
+                      {formatCurrency(landedCostRpt.summary.totalPaid)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+                    <p className="text-[11px] text-slate-500">Remaining Due</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-amber-700">
+                      {formatCurrency(landedCostRpt.summary.totalDue)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-md border border-slate-200">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-100 text-slate-700">
+                      <tr className="border-b border-slate-300">
+                        <th className="py-2 px-2.5 text-left font-semibold">Date &amp; Receive</th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Supplier</th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Challan / Inv</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Purchase</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Other Cost</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Landed Cost</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Paid</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Due</th>
+                        <th className="py-2 px-2.5 text-center font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {landedCostRpt.rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-6 text-center text-slate-500">
+                            No stock-in receives found for the selected filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        landedCostRpt.rows.map((r) => (
+                          <tr
+                            key={r.id}
+                            onClick={() => setSelectedPurchaseId(r.id)}
+                            className="cursor-pointer hover:bg-slate-50"
+                          >
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <p className="font-semibold text-primary">{r.purchaseNo}</p>
+                              <p className="text-[10px] text-slate-500">{r.purchaseDate}</p>
+                            </td>
+                            <td className="py-2 px-2.5 font-medium text-slate-900">
+                              {r.supplierName}
+                            </td>
+                            <td className="py-2 px-2.5 whitespace-nowrap text-slate-600">
+                              {r.challanNo ? `Ch #${r.challanNo}` : r.supplierInvoiceNo || "—"}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap">
+                              {formatCurrency(r.purchaseAmount)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-slate-600">
+                              {formatCurrency(r.otherCostAmount)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono font-semibold whitespace-nowrap text-primary">
+                              {formatCurrency(r.landedCost)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-emerald-700">
+                              {formatCurrency(r.paidAmount)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-amber-700">
+                              {formatCurrency(r.dueAmount)}
+                            </td>
+                            <td className="py-2 px-2.5 text-center">
+                              <Badge
+                                variant={
+                                  r.paymentStatus === "PAID"
+                                    ? "success"
+                                    : r.paymentStatus === "PARTIAL"
+                                      ? "amber"
+                                      : "warning"
+                                }
+                              >
+                                {r.paymentStatus}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                      <tr>
+                        <td colSpan={3} className="py-2 px-2.5 text-right">
+                          Grand Total ({landedCostRpt.summary.receiveCount} Receives)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap">
+                          {formatCurrency(landedCostRpt.summary.totalPurchaseCost)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap">
+                          {formatCurrency(landedCostRpt.summary.totalOtherCost)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-primary">
+                          {formatCurrency(landedCostRpt.summary.totalLandedCost)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-emerald-700">
+                          {formatCurrency(landedCostRpt.summary.totalPaid)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-amber-700">
+                          {formatCurrency(landedCostRpt.summary.totalDue)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "profit_payments" && profitPayRpt && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
+                    <p className="text-[11px] font-medium text-primary">
+                      Total Profit Paid ({profitPayRpt.summary.voucherCount})
+                    </p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-primary">
+                      {formatCurrency(profitPayRpt.summary.totalProfitPaid)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">Cash</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(profitPayRpt.summary.cashTotal)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">bKash</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(profitPayRpt.summary.bkashTotal)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">Nagad</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(profitPayRpt.summary.nagadTotal)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] text-slate-500">Bank / Card</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                      {formatCurrency(
+                        Number(profitPayRpt.summary.bankTotal) +
+                          Number(profitPayRpt.summary.cardTotal),
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-md border border-slate-200">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-100 text-slate-700">
+                      <tr className="border-b border-slate-300">
+                        <th className="py-2 px-2.5 text-left font-semibold">Voucher # &amp; Date</th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Supplier</th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Method &amp; Ref</th>
+                        <th className="py-2 px-2.5 text-center font-semibold">Challans</th>
+                        <th className="py-2 px-2.5 text-center font-semibold">Docs</th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Paid By</th>
+                        <th className="py-2 px-2.5 text-right font-semibold">Profit Paid</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {profitPayRpt.rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-slate-500">
+                            No profit payment vouchers found for the selected filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        profitPayRpt.rows.map((r) => (
+                          <tr
+                            key={r.id}
+                            onClick={() => setSelectedProfitPaymentId(r.id)}
+                            className="cursor-pointer hover:bg-slate-50"
+                          >
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <p className="font-semibold text-primary">{r.voucherNo}</p>
+                              <p className="text-[10px] text-slate-500">{r.paymentDate}</p>
+                            </td>
+                            <td className="py-2 px-2.5 font-medium text-slate-900">
+                              {r.supplierName ?? "Multiple Suppliers"}
+                            </td>
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <Badge variant="info">{r.paymentMethod}</Badge>
+                              {r.referenceNo && (
+                                <span className="ml-1.5 text-[11px] text-slate-600">
+                                  {r.referenceNo}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-center tabular-nums">
+                              {r.challanCount}
+                            </td>
+                            <td className="py-2 px-2.5 text-center tabular-nums">
+                              {r.attachmentCount}
+                            </td>
+                            <td className="py-2 px-2.5 text-slate-700">{r.paidByName}</td>
+                            <td className="py-2 px-2.5 text-right font-mono font-bold whitespace-nowrap text-emerald-700">
+                              {formatCurrency(r.amount)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                      <tr>
+                        <td colSpan={6} className="py-2 px-2.5 text-right">
+                          Grand Total ({profitPayRpt.summary.voucherCount} Vouchers)
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap text-primary">
+                          {formatCurrency(profitPayRpt.summary.totalProfitPaid)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1819,6 +2115,12 @@ export default function ReportsPage() {
           setSelectedVoucherId(null);
           setSelectedPurchaseId(purId);
         }}
+      />
+
+      <ProfitPaymentDetailModal
+        paymentId={selectedProfitPaymentId}
+        canVoid={hasPermission("purchases:void")}
+        onClose={() => setSelectedProfitPaymentId(null)}
       />
     </div>
   );

@@ -928,3 +928,123 @@ export interface BillSubmissionDetail {
   items: BillSubmissionItem[];
   attachments: BillSubmissionAttachment[];
 }
+
+export interface PayableProfitReceive {
+  id: string;
+  purchaseNo: string;
+  purchaseDate: string;
+  supplierId: string;
+  supplierName: string;
+  supplierCompany: string | null;
+  supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
+  totalAmount: string;
+  otherCostAmount: string;
+  itemCount: number;
+  landedCost: string;
+  expectedSaleValue: string;
+  totalProfit: string;
+  paidProfit: string;
+  remainingProfit: string;
+}
+
+export interface ProfitPaymentListItem {
+  id: string;
+  voucherNo: string;
+  paymentDate: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  referenceNo: string | null;
+  status: "COMPLETED" | "VOIDED";
+  paidByName: string;
+  createdAt: string;
+  allocationCount: number;
+  attachmentCount: number;
+}
+
+export interface ProfitPaymentDetail {
+  id: string;
+  voucherNo: string;
+  paymentDate: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  supplierCompany: string | null;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  referenceNo: string | null;
+  notes: string | null;
+  status: "COMPLETED" | "VOIDED";
+  voidReason: string | null;
+  voidedAt: string | null;
+  paidByName: string;
+  createdAt: string;
+  allocations: Array<{
+    id: string;
+    purchaseId: string;
+    purchaseNo: string;
+    purchaseDate: string;
+    challanNo: string | null;
+    challanDate: string | null;
+    supplierName: string;
+    allocatedAmount: string;
+  }>;
+  attachments: PurchaseAttachmentMeta[];
+}
+
+export interface LandedCostPaymentReportResponse {
+  summary: {
+    receiveCount: number;
+    totalPurchaseCost: string;
+    totalOtherCost: string;
+    totalLandedCost: string;
+    totalPaid: string;
+    totalDue: string;
+  };
+  rows: Array<{
+    id: string;
+    purchaseNo: string;
+    purchaseDate: string;
+    supplierId: string;
+    supplierName: string;
+    challanNo: string | null;
+    challanDate: string | null;
+    supplierInvoiceNo: string | null;
+    purchaseAmount: string;
+    otherCostAmount: string;
+    landedCost: string;
+    paidAmount: string;
+    dueAmount: string;
+    paymentStatus: "PAID" | "PARTIAL" | "UNPAID";
+  }>;
+}
+
+export interface ProfitPaymentsReportResponse {
+  summary: {
+    voucherCount: number;
+    totalProfitPaid: string;
+    cashTotal: string;
+    bkashTotal: string;
+    nagadTotal: string;
+    bankTotal: string;
+    cardTotal: string;
+  };
+  rows: Array<{
+    id: string;
+    voucherNo: string;
+    paymentDate: string;
+    supplierId: string | null;
+    supplierName: string | null;
+    paymentMethod: PaymentMethod;
+    referenceNo: string | null;
+    amount: string;
+    notes: string | null;
+    paidByName: string;
+    challanCount: number;
+    attachmentCount: number;
+  }>;
+}

@@ -348,3 +348,101 @@ export const billSubmissionsService = {
     return res.data;
   },
 };
+
+export const profitPaymentsService = {
+  async listReceives(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    supplierId?: string;
+    onlyUnpaid?: boolean;
+  }) {
+    const sp = new URLSearchParams();
+    sp.set("limit", String(params?.limit ?? 25));
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.search) sp.set("search", params.search);
+    if (params?.supplierId) sp.set("supplierId", params.supplierId);
+    if (params?.onlyUnpaid) sp.set("onlyUnpaid", "true");
+    return apiRequest<import("@/types/api").PayableProfitReceive[]>(
+      `/api/v1/profit-payments/receives?${sp.toString()}`,
+    );
+  },
+
+  async list(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    supplierId?: string;
+    paymentMethod?: PaymentMethod;
+    status?: "COMPLETED" | "VOIDED";
+    from?: string;
+    to?: string;
+  }) {
+    const sp = new URLSearchParams();
+    sp.set("limit", String(params?.limit ?? 25));
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.search) sp.set("search", params.search);
+    if (params?.supplierId) sp.set("supplierId", params.supplierId);
+    if (params?.paymentMethod) sp.set("paymentMethod", params.paymentMethod);
+    if (params?.status) sp.set("status", params.status);
+    if (params?.from) sp.set("from", params.from);
+    if (params?.to) sp.set("to", params.to);
+    return apiRequest<import("@/types/api").ProfitPaymentListItem[]>(
+      `/api/v1/profit-payments?${sp.toString()}`,
+    );
+  },
+
+  async create(payload: {
+    paymentDate: string;
+    paymentMethod: PaymentMethod;
+    referenceNo?: string | null;
+    notes?: string | null;
+    allocations: Array<{ purchaseId: string; amount: number }>;
+  }) {
+    const res = await apiRequest<import("@/types/api").ProfitPaymentDetail>(
+      "/api/v1/profit-payments",
+      {
+        method: "POST",
+        body: payload,
+      },
+    );
+    return res.data;
+  },
+
+  async getById(paymentId: string) {
+    const res = await apiRequest<import("@/types/api").ProfitPaymentDetail>(
+      `/api/v1/profit-payments/${paymentId}`,
+    );
+    return res.data;
+  },
+
+  async void(paymentId: string, reason: string) {
+    const res = await apiRequest<import("@/types/api").ProfitPaymentDetail>(
+      `/api/v1/profit-payments/${paymentId}/void`,
+      {
+        method: "POST",
+        body: { reason },
+      },
+    );
+    return res.data;
+  },
+
+  async addAttachments(paymentId: string, files: File[]) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append("attachments", file);
+    }
+    const res = await apiRequest<PurchaseAttachmentMeta[]>(
+      `/api/v1/profit-payments/${paymentId}/attachments`,
+      {
+        method: "POST",
+        body: formData,
+      },
+    );
+    return res.data;
+  },
+
+  getAttachmentUrl(paymentId: string, attachmentId: string): string {
+    return `/api/v1/profit-payments/${paymentId}/attachments/${attachmentId}`;
+  },
+};

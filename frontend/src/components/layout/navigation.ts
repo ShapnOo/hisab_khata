@@ -79,6 +79,12 @@ export const SIDEBAR_NAV: NavItem[] = [
         permission: "suppliers:read",
         description: "Manage suppliers & due balances",
       },
+      {
+        label: "Profit Payment",
+        href: "/profit-payments",
+        permission: "payments:pay_supplier",
+        description: "Pay product profit across multiple challans with payment method & attachments",
+      },
     ],
   },
   {

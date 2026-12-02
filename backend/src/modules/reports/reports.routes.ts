@@ -11,6 +11,8 @@ import {
   customerStatementReportHandler,
   dashboardSummaryHandler,
   globalSearchHandler,
+  landedCostPaymentsReportHandler,
+  profitPaymentsReportHandler,
   profitVarianceReportHandler,
   supplierStatementReportHandler,
 } from "./reports.controller.js";
@@ -104,6 +106,22 @@ reportsRouter.get(
   authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
   validateRequest({ query: supplierStatementQuerySchema }),
   asyncHandler(supplierStatementReportHandler),
+);
+
+reportsRouter.get(
+  "/landed-cost-payments",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
+  validateRequest({ query: supplierStatementQuerySchema }),
+  asyncHandler(landedCostPaymentsReportHandler),
+);
+
+reportsRouter.get(
+  "/profit-payments",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
+  validateRequest({ query: supplierStatementQuerySchema }),
+  asyncHandler(profitPaymentsReportHandler),
 );
 
 openApiRegistry.registerPath({

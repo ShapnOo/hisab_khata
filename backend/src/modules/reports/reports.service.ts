@@ -8,6 +8,7 @@ import {
   customers,
   expenses,
   products,
+  profitPayments,
   purchases,
   saleItems,
   sales,
@@ -1584,4 +1585,127 @@ export async function globalDeepSearch(
   ];
 
   return { items };
+}
+
+export async function getLandedCostPaymentsReport(query: SupplierStatementQuery) {
+  const conds = [eq(purchases.status, "COMPLETED")];
+  if (query.supplierId) conds.push(eq(purchases.supplierId, query.supplierId));
+  if (query.from) conds.push(gte(purchases.purchaseDate, query.from));
+  if (query.to) conds.push(lte(purchases.purchaseDate, query.to));
+
+  const rows = await db
+    .select({
+      id: purchases.id,
+      purchaseNo: purchases.purchaseNo,
+      purchaseDate: purchases.purchaseDate,
+      supplierId: purchases.supplierId,
+      supplierName: suppliers.name,
+      challanNo: purchases.challanNo,
+      challanDate: purchases.challanDate,
+      supplierInvoiceNo: purchases.supplierInvoiceNo,
+      purchaseAmount: purchases.totalAmount,
+      otherCostAmount: purchases.otherCostAmount,
+      paidAmount: purchases.paidAmount,
+      dueAmount: purchases.dueAmount,
+      paymentStatus: purchases.paymentStatus,
+    })
+    .from(purchases)
+    .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+    .where(and(...conds))
+    .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt));
+
+  let totalPurchaseCost = dec(0);
+  let totalOtherCost = dec(0);
+  let totalLandedCost = dec(0);
+  let totalPaid = dec(0);
+  let totalDue = dec(0);
+
+  const enriched = rows.map((r) => {
+    const purDec = dec(r.purchaseAmount);
+    const otherDec = dec(r.otherCostAmount ?? 0);
+    const landedDec = purDec.plus(otherDec);
+    const paidDec = dec(r.paidAmount);
+    const dueDec = dec(r.dueAmount);
+
+    totalPurchaseCost = totalPurchaseCost.plus(purDec);
+    totalOtherCost = totalOtherCost.plus(otherDec);
+    totalLandedCost = totalLandedCost.plus(landedDec);
+    totalPaid = totalPaid.plus(paidDec);
+    totalDue = totalDue.plus(dueDec);
+
+    return {
+      ...r,
+      landedCost: toMoneyString(landedDec),
+    };
+  });
+
+  return {
+    summary: {
+      receiveCount: enriched.length,
+      totalPurchaseCost: toMoneyString(totalPurchaseCost),
+      totalOtherCost: toMoneyString(totalOtherCost),
+      totalLandedCost: toMoneyString(totalLandedCost),
+      totalPaid: toMoneyString(totalPaid),
+      totalDue: toMoneyString(totalDue),
+    },
+    rows: enriched,
+  };
+}
+
+export async function getProfitPaymentsReport(query: SupplierStatementQuery) {
+  const conds = [eq(profitPayments.status, "COMPLETED")];
+  if (query.supplierId) conds.push(eq(profitPayments.supplierId, query.supplierId));
+  if (query.from) conds.push(gte(profitPayments.paymentDate, query.from));
+  if (query.to) conds.push(lte(profitPayments.paymentDate, query.to));
+
+  const rows = await db
+    .select({
+      id: profitPayments.id,
+      voucherNo: profitPayments.voucherNo,
+      paymentDate: profitPayments.paymentDate,
+      supplierId: profitPayments.supplierId,
+      supplierName: suppliers.name,
+      paymentMethod: profitPayments.paymentMethod,
+      referenceNo: profitPayments.referenceNo,
+      amount: profitPayments.amount,
+      notes: profitPayments.notes,
+      paidByName: users.name,
+      challanCount: sql<number>`(SELECT count(*)::int FROM profit_payment_allocations ppa WHERE ppa.profit_payment_id = ${profitPayments.id})`,
+      attachmentCount: sql<number>`(SELECT count(*)::int FROM profit_payment_attachments pat WHERE pat.profit_payment_id = ${profitPayments.id})`,
+    })
+    .from(profitPayments)
+    .leftJoin(suppliers, eq(profitPayments.supplierId, suppliers.id))
+    .innerJoin(users, eq(profitPayments.paidBy, users.id))
+    .where(and(...conds))
+    .orderBy(desc(profitPayments.paymentDate), desc(profitPayments.createdAt));
+
+  let totalProfitPaid = dec(0);
+  let cashTotal = dec(0);
+  let bkashTotal = dec(0);
+  let nagadTotal = dec(0);
+  let bankTotal = dec(0);
+  let cardTotal = dec(0);
+
+  for (const r of rows) {
+    const amt = dec(r.amount);
+    totalProfitPaid = totalProfitPaid.plus(amt);
+    if (r.paymentMethod === "CASH") cashTotal = cashTotal.plus(amt);
+    else if (r.paymentMethod === "BKASH") bkashTotal = bkashTotal.plus(amt);
+    else if (r.paymentMethod === "NAGAD") nagadTotal = nagadTotal.plus(amt);
+    else if (r.paymentMethod === "BANK") bankTotal = bankTotal.plus(amt);
+    else if (r.paymentMethod === "CARD") cardTotal = cardTotal.plus(amt);
+  }
+
+  return {
+    summary: {
+      voucherCount: rows.length,
+      totalProfitPaid: toMoneyString(totalProfitPaid),
+      cashTotal: toMoneyString(cashTotal),
+      bkashTotal: toMoneyString(bkashTotal),
+      nagadTotal: toMoneyString(nagadTotal),
+      bankTotal: toMoneyString(bankTotal),
+      cardTotal: toMoneyString(cardTotal),
+    },
+    rows,
+  };
 }

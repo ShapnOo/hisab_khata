@@ -4,6 +4,8 @@ import type {
   CustomerStatementReportResponse,
   DashboardSummaryResponse,
   GlobalSearchItem,
+  LandedCostPaymentReportResponse,
+  ProfitPaymentsReportResponse,
   ProfitVarianceReportResponse,
   SaleDetail,
   SaleListItem,
@@ -150,6 +152,38 @@ export const reportsService = {
     const qs = searchParams.toString();
     const res = await apiRequest<SupplierStatementReportResponse>(
       `/api/v1/reports/supplier-statement${qs ? `?${qs}` : ""}`
+    );
+    return res.data;
+  },
+
+  async getLandedCostPaymentsReport(params: {
+    supplierId?: string;
+    from?: string;
+    to?: string;
+  } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.supplierId) searchParams.set("supplierId", params.supplierId);
+    if (params.from) searchParams.set("from", params.from);
+    if (params.to) searchParams.set("to", params.to);
+    const qs = searchParams.toString();
+    const res = await apiRequest<LandedCostPaymentReportResponse>(
+      `/api/v1/reports/landed-cost-payments${qs ? `?${qs}` : ""}`
+    );
+    return res.data;
+  },
+
+  async getProfitPaymentsReport(params: {
+    supplierId?: string;
+    from?: string;
+    to?: string;
+  } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.supplierId) searchParams.set("supplierId", params.supplierId);
+    if (params.from) searchParams.set("from", params.from);
+    if (params.to) searchParams.set("to", params.to);
+    const qs = searchParams.toString();
+    const res = await apiRequest<ProfitPaymentsReportResponse>(
+      `/api/v1/reports/profit-payments${qs ? `?${qs}` : ""}`
     );
     return res.data;
   },

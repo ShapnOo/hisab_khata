@@ -99,6 +99,13 @@
       "when": 1796210183440,
       "tag": "0013_handy_paladin",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796210628182,
+      "tag": "0014_acoustic_pixie",
+      "breakpoints": true
     }
   ]
 }

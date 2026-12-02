@@ -11,7 +11,9 @@ import {
   getBusinessReports,
   getCustomerStatementReport,
   getDashboardSummary,
+  getLandedCostPaymentsReport,
   getProfitAndVarianceReport,
+  getProfitPaymentsReport,
   getSupplierStatementReport,
   globalDeepSearch,
 } from "./reports.service.js";
@@ -46,6 +48,18 @@ export async function customerStatementReportHandler(req: Request, res: Response
 export async function supplierStatementReportHandler(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as SupplierStatementQuery;
   const report = await getSupplierStatementReport(query);
+  sendSuccess(res, report);
+}
+
+export async function landedCostPaymentsReportHandler(req: Request, res: Response): Promise<void> {
+  const query = req.query as unknown as SupplierStatementQuery;
+  const report = await getLandedCostPaymentsReport(query);
+  sendSuccess(res, report);
+}
+
+export async function profitPaymentsReportHandler(req: Request, res: Response): Promise<void> {
+  const query = req.query as unknown as SupplierStatementQuery;
+  const report = await getProfitPaymentsReport(query);
   sendSuccess(res, report);
 }
 
