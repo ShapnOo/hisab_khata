@@ -9,7 +9,7 @@ import type {
 import { apiRequest } from "./apiClient";
 
 export const authService = {
-  async login(payload: { email: string; password: string }) {
+  async login(payload: { email: string; password: string }, signal?: AbortSignal) {
     const res = await apiRequest<{
       user: AuthUser;
       accessToken: string;
@@ -18,12 +18,13 @@ export const authService = {
       method: "POST",
       body: payload,
       skipAuthRefresh: true,
+      signal,
     });
     return res.data;
   },
 
-  async me() {
-    const res = await apiRequest<AuthUser>("/api/v1/auth/me");
+  async me(signal?: AbortSignal) {
+    const res = await apiRequest<AuthUser>("/api/v1/auth/me", { signal });
     return res.data;
   },
 

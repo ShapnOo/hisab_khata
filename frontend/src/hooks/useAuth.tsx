@@ -130,21 +130,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const systemMode: ThemeMode = systemDark ? "dark" : "light";
-    const nextMode: ThemeMode = theme === "dark" ? "light" : "dark";
+    const currentlyDark =
+      typeof document !== "undefined"
+        ? document.documentElement.classList.contains("dark")
+        : theme === "dark";
+    const nextMode: ThemeMode = currentlyDark ? "light" : "dark";
 
-    if (nextMode === systemMode) {
-      localStorage.removeItem("hk_theme");
-    } else {
+    try {
       localStorage.setItem("hk_theme", nextMode);
+    } catch {
+      // Ignore storage errors
     }
 
     setTheme(nextMode);
     document.documentElement.classList.toggle("dark", nextMode === "dark");
     const meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) {
-      meta.setAttribute("content", nextMode === systemMode ? "light dark" : nextMode);
+      meta.setAttribute("content", nextMode);
     }
   }, [theme]);
 

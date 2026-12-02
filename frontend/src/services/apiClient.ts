@@ -87,19 +87,31 @@ export async function apiRequest<T>(
     }
   }
 
-  const executeFetch = () =>
-    fetch(path, {
-      method,
-      credentials: "include",
-      headers,
-      signal: options.signal,
-      body:
-        options.body === undefined
-          ? undefined
-          : options.body instanceof FormData
-            ? options.body
-            : JSON.stringify(options.body),
-    });
+  const executeFetch = async () => {
+    try {
+      return await fetch(path, {
+        method,
+        credentials: "include",
+        headers,
+        signal: options.signal,
+        body:
+          options.body === undefined
+            ? undefined
+            : options.body instanceof FormData
+              ? options.body
+              : JSON.stringify(options.body),
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      throw new ApiClientError(
+        "Unable to reach the server. Please check that the backend is running.",
+        0,
+        "NETWORK_ERROR",
+      );
+    }
+  };
 
   let response = await executeFetch();
 
@@ -125,14 +137,28 @@ export async function apiRequest<T>(
   }
 
   const contentType = response.headers.get("content-type") ?? "";
+  const rawText = await response.text();
   if (!contentType.includes("application/json")) {
     if (!response.ok) {
-      throw new ApiClientError(`Request failed with status ${response.status}`, response.status);
+      const msg =
+        response.status >= 500
+          ? `Server error (${response.status}). Please verify the backend API is running on the configured port.`
+          : `Request failed with status ${response.status}`;
+      throw new ApiClientError(msg, response.status, "HTTP_ERROR");
     }
     return { data: undefined as T };
   }
 
-  const payload = (await response.json()) as ApiSuccessResponse<T> | ApiErrorBody;
+  let payload: ApiSuccessResponse<T> | ApiErrorBody;
+  try {
+    payload = JSON.parse(rawText) as ApiSuccessResponse<T> | ApiErrorBody;
+  } catch {
+    throw new ApiClientError(
+      `Invalid JSON response from server (HTTP ${response.status}).`,
+      response.status,
+      "INVALID_JSON",
+    );
+  }
 
   if (!response.ok || !payload.success) {
     const err = "error" in payload ? payload.error : undefined;

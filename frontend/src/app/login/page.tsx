@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -24,6 +24,31 @@ import { useAuth, useTheme } from "@/hooks/useAuth";
 import { authService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 
+const LOGIN_EMAIL_KEY = "hk_login_email";
+const LOGIN_ERROR_KEY = "hk_login_error";
+
+function readSessionValue(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key: string, value: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (value === null) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { setUser } = useAuth();
@@ -35,25 +60,86 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setErrorMsg(null);
+  useEffect(() => {
+    queueMicrotask(() => {
+      const savedEmail = readSessionValue(LOGIN_EMAIL_KEY);
+      if (savedEmail) {
+        setEmail((prev) => prev || savedEmail);
+      }
+
+      const savedError = readSessionValue(LOGIN_ERROR_KEY);
+      if (savedError) {
+        setErrorMsg(savedError);
+      } else {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get("reauth") === "1") {
+          setErrorMsg("Your session expired or could not be verified. Please sign in again.");
+        }
+      }
+    });
+  }, []);
+
+  const updateError = (msg: string | null) => {
+    setErrorMsg(msg);
+    writeSessionValue(LOGIN_ERROR_KEY, msg);
+  };
+
+  const submitLogin = async () => {
+    if (submitting) return;
+    if (!email.trim() || !password) {
+      updateError("Please enter both your email address and password.");
+      return;
+    }
+    updateError(null);
     setSubmitting(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+
     try {
-      const result = await authService.login({ email: email.trim(), password });
-      setUser(result.user);
+      const trimmedEmail = email.trim();
+      writeSessionValue(LOGIN_EMAIL_KEY, trimmedEmail);
+      const result = await authService.login({ email: trimmedEmail, password }, controller.signal);
+
+      // Verify that the browser actually stored the HttpOnly session cookie before redirecting
+      try {
+        const verifiedUser = await authService.me(controller.signal);
+        setUser(verifiedUser);
+      } catch (meErr) {
+        if (meErr instanceof ApiClientError && meErr.status === 401) {
+          throw new ApiClientError(
+            "Sign-in succeeded, but your browser did not keep the session cookie. If accessing over HTTP (not HTTPS), set COOKIE_SECURE=false in backend/.env.",
+            401,
+            "SESSION_COOKIE_BLOCKED",
+          );
+        }
+        setUser(result.user);
+      }
+
+      writeSessionValue(LOGIN_ERROR_KEY, null);
       toast.success(`Welcome back, ${result.user.name}`);
       router.replace("/");
     } catch (err) {
-      setErrorMsg(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to sign in right now. Please try again.",
-      );
+      const msg =
+        err instanceof DOMException && err.name === "AbortError"
+          ? "Login request timed out. Please verify the backend server is running."
+          : err instanceof ApiClientError
+            ? err.code && err.code !== "API_ERROR"
+              ? `${err.message} (${err.code})`
+              : err.message
+            : err instanceof Error && err.message
+              ? err.message
+              : "Unable to sign in right now. Please try again.";
+      updateError(msg);
     } finally {
+      window.clearTimeout(timeoutId);
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    void submitLogin();
   };
 
   return (
@@ -175,7 +261,10 @@ export default function LoginPage() {
                 enterKeyHint="next"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  writeSessionValue(LOGIN_EMAIL_KEY, e.target.value);
+                }}
                 placeholder="owner@hisabkhata.local"
                 leftIcon={<Mail className="size-4" />}
                 className="h-11 text-sm"
@@ -197,6 +286,7 @@ export default function LoginPage() {
                 className="h-11 text-sm"
                 rightSlot={
                   <Button
+                    type="button"
                     variant="ghost"
                     size="xs"
                     className="size-8 p-0"
@@ -209,7 +299,12 @@ export default function LoginPage() {
               />
             </FieldWrapper>
 
-            <Button type="submit" loading={submitting} className="w-full h-11 text-sm font-bold shadow-md">
+            <Button
+              type="button"
+              onClick={() => void submitLogin()}
+              loading={submitting}
+              className="w-full h-11 text-sm font-bold shadow-md"
+            >
               <span>{submitting ? "Signing In..." : "Sign In to Workspace"}</span>
               <ArrowRight className="size-4" />
             </Button>

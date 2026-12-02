@@ -51,8 +51,9 @@ if (!parsed.success) {
 const data = parsed.data;
 
 if (data.NODE_ENV === "production" && !data.COOKIE_SECURE) {
-  process.stderr.write("SECURITY ERROR: COOKIE_SECURE must be true in production.\n");
-  process.exit(1);
+  process.stderr.write(
+    "WARNING: COOKIE_SECURE=false in production. Only use this for LAN HTTP deployments; use COOKIE_SECURE=true behind HTTPS.\n",
+  );
 }
 
 if (data.COOKIE_SAME_SITE === "none" && !data.COOKIE_SECURE) {
