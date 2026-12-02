@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
-import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
+import { env } from "../../config/env.js";
 import {
   BadRequestError,
   ConflictError,
@@ -14,10 +15,17 @@ import { buildPaginationMeta } from "../../common/utils/pagination.js";
 import {
   purchases,
   supplierPaymentAllocations,
+  supplierPaymentAttachments,
   supplierPayments,
   suppliers,
   users,
 } from "../../db/schema/index.js";
+import { validateAndSanitizeAttachment } from "../../infrastructure/media/fileSanitizer.js";
+import {
+  deletePrivateFileQuietly,
+  readPrivateFile,
+  savePrivateFile,
+} from "../../infrastructure/storage/localStorage.provider.js";
 import {
   claimIdempotencyInTx,
   completeIdempotencyInTx,
@@ -125,24 +133,38 @@ export async function getSupplierPaymentById(
     throw new NotFoundError("Supplier payment voucher not found", "SUPPLIER_PAYMENT_NOT_FOUND");
   }
 
-  const allocations = await executor
-    .select({
-      id: supplierPaymentAllocations.id,
-      purchaseId: purchases.id,
-      purchaseNo: purchases.purchaseNo,
-      purchaseDate: purchases.purchaseDate,
-      supplierInvoiceNo: purchases.supplierInvoiceNo,
-      purchaseTotal: purchases.totalAmount,
-      purchaseDueAfter: purchases.dueAmount,
-      allocatedAmount: supplierPaymentAllocations.allocatedAmount,
-    })
-    .from(supplierPaymentAllocations)
-    .innerJoin(purchases, eq(supplierPaymentAllocations.purchaseId, purchases.id))
-    .where(eq(supplierPaymentAllocations.supplierPaymentId, paymentId));
+  const [allocations, attachments] = await Promise.all([
+    executor
+      .select({
+        id: supplierPaymentAllocations.id,
+        purchaseId: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        purchaseDate: purchases.purchaseDate,
+        supplierInvoiceNo: purchases.supplierInvoiceNo,
+        purchaseTotal: purchases.totalAmount,
+        purchaseDueAfter: purchases.dueAmount,
+        allocatedAmount: supplierPaymentAllocations.allocatedAmount,
+      })
+      .from(supplierPaymentAllocations)
+      .innerJoin(purchases, eq(supplierPaymentAllocations.purchaseId, purchases.id))
+      .where(eq(supplierPaymentAllocations.supplierPaymentId, paymentId)),
+    executor
+      .select({
+        id: supplierPaymentAttachments.id,
+        originalFilename: supplierPaymentAttachments.originalFilename,
+        mimeType: supplierPaymentAttachments.mimeType,
+        fileSizeBytes: supplierPaymentAttachments.fileSizeBytes,
+        createdAt: supplierPaymentAttachments.createdAt,
+      })
+      .from(supplierPaymentAttachments)
+      .where(eq(supplierPaymentAttachments.supplierPaymentId, paymentId))
+      .orderBy(asc(supplierPaymentAttachments.createdAt)),
+  ]);
 
   return {
     ...payment,
     allocations,
+    attachments,
   };
 }
 
@@ -457,4 +479,120 @@ export async function voidSupplierPayment(
   });
 
   return getSupplierPaymentById(paymentId);
+}
+
+export async function addSupplierPaymentAttachments(
+  paymentId: string,
+  files: Express.Multer.File[],
+  req: Request,
+) {
+  if (!files || files.length === 0) {
+    throw new BadRequestError("Please select at least one file to upload", "NO_FILES_UPLOADED");
+  }
+
+  const sanitizedFiles = await Promise.all(
+    files.map((file) => validateAndSanitizeAttachment(file.buffer, file.originalname)),
+  );
+
+  const storedFiles: Array<{
+    originalFilename: string;
+    mimeType: string;
+    storageKey: string;
+    sizeBytes: number;
+    sha256Checksum: string;
+  }> = [];
+
+  try {
+    for (const file of sanitizedFiles) {
+      const saved = await savePrivateFile("supplier-payments", file.ext, file.buffer);
+      storedFiles.push({
+        originalFilename: file.originalFilename,
+        mimeType: file.mimeType,
+        storageKey: saved.storageKey,
+        sizeBytes: saved.sizeBytes,
+        sha256Checksum: saved.sha256Checksum,
+      });
+    }
+
+    const inserted = await db.transaction(async (tx) => {
+      const lockedPayment = await tx.execute(
+        sql`SELECT id FROM supplier_payments WHERE id = ${paymentId} FOR UPDATE`,
+      );
+      if (lockedPayment.rows.length === 0) {
+        throw new NotFoundError("Supplier payment voucher not found", "SUPPLIER_PAYMENT_NOT_FOUND");
+      }
+
+      const existingCountRows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(supplierPaymentAttachments)
+        .where(eq(supplierPaymentAttachments.supplierPaymentId, paymentId));
+      const existingCount = existingCountRows[0]?.count ?? 0;
+      if (existingCount + files.length > env.MAX_ATTACHMENTS_PER_PURCHASE) {
+        throw new BadRequestError(
+          `A payment voucher can have at most ${env.MAX_ATTACHMENTS_PER_PURCHASE} attachments`,
+          "TOO_MANY_ATTACHMENTS",
+        );
+      }
+
+      return tx
+        .insert(supplierPaymentAttachments)
+        .values(
+          storedFiles.map((f) => ({
+            supplierPaymentId: paymentId,
+            originalFilename: f.originalFilename,
+            storageKey: f.storageKey,
+            mimeType: f.mimeType,
+            fileSizeBytes: f.sizeBytes,
+            sha256Checksum: f.sha256Checksum,
+            uploadedBy: req.auth!.userId,
+          })),
+        )
+        .returning({
+          id: supplierPaymentAttachments.id,
+          originalFilename: supplierPaymentAttachments.originalFilename,
+          mimeType: supplierPaymentAttachments.mimeType,
+          fileSizeBytes: supplierPaymentAttachments.fileSizeBytes,
+          createdAt: supplierPaymentAttachments.createdAt,
+        });
+    });
+
+    await recordAuditLog({
+      actorId: req.auth!.userId,
+      action: "SUPPLIER_PAYMENT_ATTACHMENTS_ADDED",
+      entityType: "supplier_payment",
+      entityId: paymentId,
+      metadata: { count: inserted.length },
+      req,
+    });
+
+    return inserted;
+  } catch (err) {
+    await Promise.all(storedFiles.map((f) => deletePrivateFileQuietly(f.storageKey)));
+    throw err;
+  }
+}
+
+export async function getSupplierPaymentAttachmentFile(paymentId: string, attachmentId: string) {
+  const rows = await db
+    .select()
+    .from(supplierPaymentAttachments)
+    .where(
+      and(
+        eq(supplierPaymentAttachments.id, attachmentId),
+        eq(supplierPaymentAttachments.supplierPaymentId, paymentId),
+      ),
+    )
+    .limit(1);
+
+  const attachment = rows[0];
+  if (!attachment) {
+    throw new NotFoundError("Payment attachment not found", "ATTACHMENT_NOT_FOUND");
+  }
+
+  const buffer = await readPrivateFile(attachment.storageKey);
+  return {
+    buffer,
+    mimeType: attachment.mimeType,
+    originalFilename: attachment.originalFilename,
+  };
 }

@@ -6,7 +6,9 @@ import type {
   VoidSupplierPaymentInput,
 } from "./supplierPayments.schema.js";
 import {
+  addSupplierPaymentAttachments,
   createMultiReceiveSupplierPayment,
+  getSupplierPaymentAttachmentFile,
   getSupplierPaymentById,
   listSupplierPayments,
   voidSupplierPayment,
@@ -35,4 +37,31 @@ export async function voidSupplierPaymentHandler(req: Request, res: Response): P
   const input = req.body as VoidSupplierPaymentInput;
   const updated = await voidSupplierPayment(paymentId, input, req);
   sendSuccess(res, updated);
+}
+
+export async function addSupplierPaymentAttachmentsHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const { paymentId } = req.params as unknown as { paymentId: string };
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  const added = await addSupplierPaymentAttachments(paymentId, files, req);
+  sendSuccess(res, added, 201);
+}
+
+export async function downloadSupplierPaymentAttachmentHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const { paymentId, attachmentId } = req.params as unknown as {
+    paymentId: string;
+    attachmentId: string;
+  };
+  const file = await getSupplierPaymentAttachmentFile(paymentId, attachmentId);
+  const disposition = req.query.download === "1" ? "attachment" : "inline";
+  const safeName = file.originalFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  res.setHeader("Content-Type", file.mimeType);
+  res.setHeader("Content-Disposition", `${disposition}; filename="${safeName}"`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.send(file.buffer);
 }

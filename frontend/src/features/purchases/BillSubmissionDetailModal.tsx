@@ -22,6 +22,7 @@ import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { billSubmissionsService, purchasesService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { BillSubmissionStatus } from "@/types/api";
+import { PdfAttachmentPages } from "./PdfAttachmentPages";
 
 export interface BillSubmissionDetailModalProps {
   submissionId: string | null;
@@ -255,90 +256,210 @@ export function BillSubmissionDetailModal({
                   </div>
                 )}
 
-                {/* Unified Accounts Report Table */}
+                {/* Section 1: Clean Receive & Challan Summary Table */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Detailed Challan, Gatepass, Purchase, Sale &amp; Profit Schedule (
-                      {detail.items.length} Items)
-                    </h3>
-                  </div>
-                  <div className="overflow-x-auto rounded-lg border border-border">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                          <th className="px-2.5 py-2 text-left font-semibold">#</th>
-                          <th className="px-2.5 py-2 text-left font-semibold">Date &amp; Receive</th>
-                          <th className="px-2.5 py-2 text-left font-semibold">Challan No &amp; Date</th>
-                          <th className="px-2.5 py-2 text-left font-semibold">Gatepass No &amp; Date</th>
-                          <th className="px-2.5 py-2 text-left font-semibold">Product</th>
-                          <th className="px-2.5 py-2 text-right font-semibold">Qty</th>
-                          <th className="px-2.5 py-2 text-right font-semibold">Purchase Price</th>
-                          <th className="px-2.5 py-2 text-right font-semibold">Sale Price</th>
-                          <th className="px-2.5 py-2 text-right font-semibold">Profit / Loss</th>
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    1. Receive, Challan &amp; Gatepass Summary ({detail.purchases.length})
+                  </h3>
+                  <div className="overflow-x-auto rounded-md border border-slate-300">
+                    <table className="w-full border-collapse text-[11px]">
+                      <thead className="bg-slate-100 text-slate-700">
+                        <tr className="border-b border-slate-300">
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-center font-semibold w-9">
+                            SL
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold whitespace-nowrap">
+                            Receive No &amp; Date
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold">
+                            Supplier &amp; Inv
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold whitespace-nowrap">
+                            Challan
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold whitespace-nowrap">
+                            Gatepass
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Purchase
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Other Cost
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Landed Cost
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Sale Value
+                          </th>
+                          <th className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Profit / Loss
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border">
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {detail.purchases.map((p, rIdx) => {
+                          const receiveItems = detail.items.filter((it) => it.purchaseId === p.id);
+                          const receiveSale = receiveItems.reduce(
+                            (s, it) => s + Number(it.expectedSingleTotal),
+                            0,
+                          );
+                          const receivePurchase = Number(p.totalAmount);
+                          const receiveOther = Number(p.otherCostAmount ?? 0);
+                          const receiveLanded = receivePurchase + receiveOther;
+                          const receiveProfit = receiveSale - receiveLanded;
+
+                          return (
+                            <tr key={p.id} className="hover:bg-slate-50/60">
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-center text-slate-500 tabular-nums">
+                                {rIdx + 1}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                                <p className="font-semibold text-slate-900">{p.purchaseNo}</p>
+                                <p className="text-[10px] text-slate-500">{p.purchaseDate}</p>
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2">
+                                <p className="font-medium text-slate-900">{p.supplierName}</p>
+                                <p className="text-[10px] text-slate-500">
+                                  {p.supplierInvoiceNo ? `Inv #${p.supplierInvoiceNo}` : "—"}
+                                </p>
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                                <p className="font-medium text-slate-900">{p.challanNo || "—"}</p>
+                                <p className="text-[10px] text-slate-500">{p.challanDate || "—"}</p>
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                                <p className="font-medium text-slate-900">{p.gatepassNo || "—"}</p>
+                                <p className="text-[10px] text-slate-500">{p.gatepassDate || "—"}</p>
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-slate-800">
+                                {formatCurrency(receivePurchase)}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-slate-600">
+                                {formatCurrency(receiveOther)}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-slate-900">
+                                {formatCurrency(receiveLanded)}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right font-medium tabular-nums whitespace-nowrap text-slate-800">
+                                {formatCurrency(receiveSale)}
+                              </td>
+                              <td
+                                className={`px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${
+                                  receiveProfit >= 0 ? "text-emerald-700" : "text-destructive"
+                                }`}
+                              >
+                                {receiveProfit >= 0 ? "+" : ""}
+                                {formatCurrency(receiveProfit)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-900">
+                        <tr>
+                          <td colSpan={5} className="border-r border-slate-200 px-2.5 py-2 text-right">
+                            Total ({detail.purchases.length} Receives)
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(detail.totalPurchaseCost)}
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(detail.totalOtherCost)}
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-primary">
+                            {formatCurrency(detail.totalLandedCost)}
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(detail.expectedSingleSaleValue)}
+                          </td>
+                          <td
+                            className={`px-2.5 py-2 text-right tabular-nums whitespace-nowrap ${
+                              estProfitNum >= 0 ? "text-emerald-700" : "text-destructive"
+                            }`}
+                          >
+                            {estProfitNum >= 0 ? "+" : ""}
+                            {formatCurrency(detail.estimatedProfit)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Section 2: Clean Individual Product Breakdown Table */}
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    2. Individual Product Cost, Sale &amp; Profit Details ({detail.items.length} Products)
+                  </h3>
+                  <div className="overflow-x-auto rounded-md border border-slate-300">
+                    <table className="w-full border-collapse text-[11px]">
+                      <thead className="bg-slate-100 text-slate-700">
+                        <tr className="border-b border-slate-300">
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-center font-semibold w-9">
+                            SL
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold whitespace-nowrap">
+                            Receive Ref
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-left font-semibold">
+                            Product &amp; SKU
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Qty
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Unit Cost
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Purchase Total
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Sale Rate
+                          </th>
+                          <th className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Sale Total
+                          </th>
+                          <th className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                            Profit / Loss
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
                         {detail.items.map((it, idx) => {
                           const itemProfit = Number(it.estimatedProfit);
                           return (
-                            <tr key={it.id}>
-                              <td className="px-2.5 py-2 text-muted-foreground tabular-nums">
+                            <tr key={it.id} className="hover:bg-slate-50/60">
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-center text-slate-500 tabular-nums">
                                 {idx + 1}
                               </td>
-                              <td className="px-2.5 py-2">
-                                <p className="font-medium text-foreground">{it.purchaseDate}</p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  {it.purchaseNo}
-                                  {it.supplierInvoiceNo ? ` · Inv ${it.supplierInvoiceNo}` : ""}
-                                </p>
-                                {!detail.supplierId && (
-                                  <p className="text-[10px] font-medium text-foreground/80">
-                                    {it.supplierName}
-                                  </p>
+                              <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                                <p className="font-medium text-slate-800">{it.purchaseNo}</p>
+                                {it.challanNo && (
+                                  <p className="text-[10px] text-slate-500">Ch: {it.challanNo}</p>
                                 )}
                               </td>
-                              <td className="px-2.5 py-2">
-                                <p className="font-medium text-foreground">
-                                  {it.challanNo || "—"}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  {it.challanDate || "—"}
-                                </p>
+                              <td className="border-r border-slate-200 px-2.5 py-2">
+                                <p className="font-medium text-slate-900">{it.productName}</p>
+                                <p className="text-[10px] text-slate-500">{it.productSku}</p>
                               </td>
-                              <td className="px-2.5 py-2">
-                                <p className="font-medium text-foreground">
-                                  {it.gatepassNo || "—"}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  {it.gatepassDate || "—"}
-                                </p>
-                              </td>
-                              <td className="px-2.5 py-2">
-                                <p className="font-medium text-foreground">{it.productName}</p>
-                                <p className="text-[10px] text-muted-foreground">{it.productSku}</p>
-                              </td>
-                              <td className="px-2.5 py-2 text-right tabular-nums whitespace-nowrap">
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-slate-800">
                                 {Number(it.qty)} {it.unitLabel}
                               </td>
-                              <td className="px-2.5 py-2 text-right tabular-nums">
-                                <p className="font-semibold text-foreground">
-                                  {formatCurrency(it.lineTotal)}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  @{formatCurrency(it.unitCost)}
-                                </p>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-slate-600">
+                                {formatCurrency(it.unitCost)}
                               </td>
-                              <td className="px-2.5 py-2 text-right tabular-nums">
-                                <p className="font-semibold text-foreground">
-                                  {formatCurrency(it.expectedSingleTotal)}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground">
-                                  @{formatCurrency(it.singleSalePrice)}
-                                </p>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-slate-900">
+                                {formatCurrency(it.lineTotal)}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right tabular-nums whitespace-nowrap text-slate-600">
+                                {formatCurrency(it.singleSalePrice)}
+                              </td>
+                              <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-slate-900">
+                                {formatCurrency(it.expectedSingleTotal)}
                               </td>
                               <td
-                                className={`px-2.5 py-2 text-right tabular-nums font-semibold ${
+                                className={`px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${
                                   itemProfit >= 0 ? "text-emerald-700" : "text-destructive"
                                 }`}
                               >
@@ -349,22 +470,28 @@ export function BillSubmissionDetailModal({
                           );
                         })}
                       </tbody>
-                      <tfoot className="border-t-2 border-border bg-muted/30">
+                      <tfoot className="border-t-2 border-slate-300 bg-slate-50">
                         <tr>
-                          <td colSpan={5} className="px-2.5 py-2 text-right font-semibold text-foreground">
+                          <td colSpan={3} className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold text-slate-800">
                             Products Sub-Total ({detail.items.length} items)
                           </td>
-                          <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap">
                             {tableTotals.qty}
                           </td>
-                          <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right text-slate-400">
+                            —
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap">
                             {formatCurrency(detail.totalPurchaseCost)}
                           </td>
-                          <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right text-slate-400">
+                            —
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap">
                             {formatCurrency(detail.expectedSingleSaleValue)}
                           </td>
                           <td
-                            className={`px-2.5 py-2 text-right font-semibold tabular-nums ${
+                            className={`px-2.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${
                               tableTotals.grossProfit >= 0 ? "text-emerald-700" : "text-destructive"
                             }`}
                           >
@@ -373,37 +500,45 @@ export function BillSubmissionDetailModal({
                           </td>
                         </tr>
                         {Number(detail.totalOtherCost) > 0 && (
-                          <tr className="border-t border-border/60">
-                            <td colSpan={6} className="px-2.5 py-1.5 text-right text-muted-foreground">
+                          <tr className="border-t border-slate-200">
+                            <td colSpan={5} className="border-r border-slate-200 px-2.5 py-1.5 text-right text-slate-600">
                               + Other Costing (Transport / Labor / Packaging)
                             </td>
-                            <td className="px-2.5 py-1.5 text-right font-medium tabular-nums text-foreground">
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-right font-medium tabular-nums whitespace-nowrap text-slate-800">
                               + {formatCurrency(detail.totalOtherCost)}
                             </td>
-                            <td className="px-2.5 py-1.5 text-right text-muted-foreground">—</td>
-                            <td className="px-2.5 py-1.5 text-right font-medium tabular-nums text-destructive">
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-right text-slate-400">
+                              —
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-1.5 text-right text-slate-400">
+                              —
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right font-medium tabular-nums whitespace-nowrap text-destructive">
                               - {formatCurrency(detail.totalOtherCost)}
                             </td>
                           </tr>
                         )}
-                        <tr className="border-t-2 border-primary/40 bg-primary/5">
-                          <td
-                            colSpan={5}
-                            className="px-2.5 py-2.5 text-right text-xs font-bold uppercase tracking-wide text-foreground"
-                          >
+                        <tr className="border-t-2 border-primary/40 bg-primary/5 font-bold">
+                          <td colSpan={3} className="border-r border-slate-200 px-2.5 py-2.5 text-right uppercase tracking-wide text-slate-900">
                             Grand Total Sum (Accounts Submission)
                           </td>
-                          <td className="px-2.5 py-2.5 text-right text-xs font-bold tabular-nums text-foreground">
+                          <td className="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap text-slate-900">
                             {tableTotals.qty}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right text-xs font-bold tabular-nums text-primary">
+                          <td className="border-r border-slate-200 px-2.5 py-2.5 text-right text-slate-400">
+                            —
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap text-primary">
                             {formatCurrency(detail.totalLandedCost)}
                           </td>
-                          <td className="px-2.5 py-2.5 text-right text-xs font-bold tabular-nums text-foreground">
+                          <td className="border-r border-slate-200 px-2.5 py-2.5 text-right text-slate-400">
+                            —
+                          </td>
+                          <td className="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap text-slate-900">
                             {formatCurrency(detail.expectedSingleSaleValue)}
                           </td>
                           <td
-                            className={`px-2.5 py-2.5 text-right text-xs font-bold tabular-nums ${
+                            className={`px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
                               estProfitNum >= 0 ? "text-emerald-700" : "text-destructive"
                             }`}
                           >
@@ -442,6 +577,24 @@ export function BillSubmissionDetailModal({
                     const isImage = att.mimeType.startsWith("image/");
                     const isPdf = att.mimeType === "application/pdf";
                     const attachmentTitle = buildAttachmentTitle(att);
+
+                    if (isPdf) {
+                      return (
+                        <PdfAttachmentPages
+                          key={att.id}
+                          url={url}
+                          attachmentIndex={idx}
+                          totalAttachments={detail.attachments.length}
+                          submissionNo={detail.submissionNo}
+                          attachmentTitle={attachmentTitle}
+                          supplierName={att.supplierName}
+                          purchaseNo={att.purchaseNo}
+                          purchaseDate={att.purchaseDate}
+                          fileSizeText={formatBytes(att.fileSizeBytes)}
+                          originalFilename={att.originalFilename}
+                        />
+                      );
+                    }
 
                     return (
                       <div
@@ -490,26 +643,6 @@ export function BillSubmissionDetailModal({
                               alt={attachmentTitle}
                               className="max-h-[840px] w-auto max-w-full rounded object-contain print:max-h-[245mm]"
                             />
-                          </div>
-                        ) : isPdf ? (
-                          <div className="space-y-2">
-                            <object
-                              data={url}
-                              type="application/pdf"
-                              className="h-[720px] w-full rounded border border-border print:h-[245mm]"
-                            >
-                              <div className="rounded-md border border-border bg-muted/20 p-4 text-xs text-muted-foreground">
-                                PDF preview is unavailable in this browser.{" "}
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="font-medium text-primary underline"
-                                >
-                                  Open {att.originalFilename}
-                                </a>
-                              </div>
-                            </object>
                           </div>
                         ) : (
                           <div className="rounded-md border border-border bg-muted/20 p-4 text-xs text-muted-foreground">

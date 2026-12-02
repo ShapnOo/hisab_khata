@@ -255,6 +255,25 @@ export const supplierPaymentsService = {
     );
     return res.data;
   },
+
+  async addAttachments(paymentId: string, files: File[]) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append("attachments", file);
+    }
+    const res = await apiRequest<PurchaseAttachmentMeta[]>(
+      `/api/v1/supplier-payments/${paymentId}/attachments`,
+      {
+        method: "POST",
+        body: formData,
+      },
+    );
+    return res.data;
+  },
+
+  getAttachmentUrl(paymentId: string, attachmentId: string): string {
+    return `/api/v1/supplier-payments/${paymentId}/attachments/${attachmentId}`;
+  },
 };
 
 export const billSubmissionsService = {

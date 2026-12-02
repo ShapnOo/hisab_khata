@@ -6,9 +6,12 @@ import { asyncHandler } from "../../common/http/asyncHandler.js";
 import { authenticateMiddleware } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { requireIdempotencyHeader } from "../../middleware/idempotency.js";
+import { uploadAttachmentsMiddleware } from "../../middleware/uploadMiddleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import {
+  addSupplierPaymentAttachmentsHandler,
   createSupplierPaymentHandler,
+  downloadSupplierPaymentAttachmentHandler,
   getSupplierPaymentHandler,
   listSupplierPaymentsHandler,
   voidSupplierPaymentHandler,
@@ -16,6 +19,7 @@ import {
 import {
   createSupplierPaymentSchema,
   listSupplierPaymentsQuerySchema,
+  supplierPaymentAttachmentParamsSchema,
   supplierPaymentIdParamsSchema,
   voidSupplierPaymentSchema,
 } from "./supplierPayments.schema.js";
@@ -103,4 +107,21 @@ supplierPaymentsRouter.post(
   authorize(PERMISSIONS.PURCHASES_VOID),
   validateRequest({ params: supplierPaymentIdParamsSchema, body: voidSupplierPaymentSchema }),
   asyncHandler(voidSupplierPaymentHandler),
+);
+
+supplierPaymentsRouter.post(
+  "/:paymentId/attachments",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.PAYMENTS_PAY_SUPPLIER),
+  validateRequest({ params: supplierPaymentIdParamsSchema }),
+  uploadAttachmentsMiddleware,
+  asyncHandler(addSupplierPaymentAttachmentsHandler),
+);
+
+supplierPaymentsRouter.get(
+  "/:paymentId/attachments/:attachmentId",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.PAYMENTS_READ),
+  validateRequest({ params: supplierPaymentAttachmentParamsSchema }),
+  asyncHandler(downloadSupplierPaymentAttachmentHandler),
 );

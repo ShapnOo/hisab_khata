@@ -7,6 +7,13 @@ export const supplierPaymentIdParamsSchema = z
   })
   .strict();
 
+export const supplierPaymentAttachmentParamsSchema = z
+  .object({
+    paymentId: z.string().uuid("Invalid payment ID"),
+    attachmentId: z.string().uuid("Invalid attachment ID"),
+  })
+  .strict();
+
 export const listSupplierPaymentsQuerySchema = paginationQuerySchema
   .extend({
     search: z.string().trim().max(120).optional(),

@@ -5,6 +5,7 @@ import {
   varchar,
   text,
   numeric,
+  integer,
   timestamp,
   index,
   check,
@@ -124,5 +125,28 @@ export const supplierPaymentAllocations = pgTable(
     index("idx_supplier_pay_alloc_payment_id").on(table.supplierPaymentId),
     index("idx_supplier_pay_alloc_purchase_id").on(table.purchaseId),
     check("chk_supplier_pay_alloc_amount_pos", sql`${table.allocatedAmount} > 0`),
+  ],
+);
+
+export const supplierPaymentAttachments = pgTable(
+  "supplier_payment_attachments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    supplierPaymentId: uuid("supplier_payment_id")
+      .notNull()
+      .references(() => supplierPayments.id, { onDelete: "cascade" }),
+    originalFilename: varchar("original_filename", { length: 255 }).notNull(),
+    storageKey: varchar("storage_key", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 100 }).notNull(),
+    fileSizeBytes: integer("file_size_bytes").notNull(),
+    sha256Checksum: varchar("sha256_checksum", { length: 64 }).notNull(),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_supplier_pay_att_payment_id").on(table.supplierPaymentId),
+    check("chk_supplier_pay_att_size_pos", sql`${table.fileSizeBytes} > 0`),
   ],
 );

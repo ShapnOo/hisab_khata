@@ -308,6 +308,7 @@ export interface SupplierPaymentDetail extends SupplierPaymentListItem {
     purchaseDueAfter: string;
     allocatedAmount: string;
   }>;
+  attachments?: PurchaseAttachmentMeta[];
 }
 
 export type CustomerType = "RETAIL" | "WHOLESALE" | "BOTH";

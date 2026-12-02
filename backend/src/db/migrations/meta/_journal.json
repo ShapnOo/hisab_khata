@@ -92,6 +92,13 @@
       "when": 1796208058016,
       "tag": "0012_careful_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796210183440,
+      "tag": "0013_handy_paladin",
+      "breakpoints": true
     }
   ]
 }
