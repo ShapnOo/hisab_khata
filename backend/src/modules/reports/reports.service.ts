@@ -743,7 +743,6 @@ export async function getCustomerStatementReport(query: CustomerStatementQuery) 
           currentDue: customers.currentDue,
         })
         .from(customers)
-        .where(isNull(customers.deletedAt))
         .orderBy(desc(customers.currentDue), asc(customers.name)),
       db
         .select({
@@ -802,7 +801,7 @@ export async function getCustomerStatementReport(query: CustomerStatementQuery) 
       currentDue: customers.currentDue,
     })
     .from(customers)
-    .where(and(eq(customers.id, query.customerId), isNull(customers.deletedAt)))
+    .where(eq(customers.id, query.customerId))
     .limit(1);
 
   const customer = customerRows[0];

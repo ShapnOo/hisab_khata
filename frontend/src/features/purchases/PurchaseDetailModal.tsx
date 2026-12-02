@@ -6,9 +6,11 @@ import {
   Ban,
   Banknote,
   Download,
+  FileDown,
   FileText,
   Image as ImageIcon,
   Paperclip,
+  Printer,
   Receipt,
   RotateCcw,
   Upload,
@@ -16,14 +18,13 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent } from "@/components/ui/Card";
 import { FieldWrapper, Textarea } from "@/components/ui/FormField";
-import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { ClassicInvoicePaper } from "@/components/shared/ClassicInvoicePaper";
 import { NativeModal } from "@/components/shared/NativeModal";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { purchasesService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
-import type { PurchaseAttachmentMeta, PurchaseDetail } from "@/types/api";
+import type { PurchaseAttachmentMeta } from "@/types/api";
 import { PurchaseReturnModal } from "./PurchaseReturnModal";
 
 export interface PurchaseDetailModalProps {
@@ -35,8 +36,6 @@ export interface PurchaseDetailModalProps {
   onPayReceive?: (supplierId: string, purchaseId: string) => void;
   onOpenPayment?: (paymentId: string) => void;
 }
-
-type PurchaseItemRow = PurchaseDetail["items"][number];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -108,65 +107,6 @@ export function PurchaseDetailModal({
     detail?.status === "COMPLETED" &&
     Number(detail.dueAmount) > 0;
 
-  const itemColumns: DataTableColumn<PurchaseItemRow>[] = [
-    {
-      key: "product",
-      header: "Product",
-      render: (item) => (
-        <div>
-          <span className="font-bold text-foreground">{item.productName}</span>
-          <span className="block text-[10px] font-mono text-muted-foreground">
-            {item.productSku}
-          </span>
-        </div>
-      ),
-    },
-    {
-      key: "qty",
-      header: "Qty",
-      align: "right",
-      render: (item) => (
-        <span className="tabular-nums font-medium">
-          {Number(item.qty)} {item.unitLabel}
-        </span>
-      ),
-    },
-    {
-      key: "cost",
-      header: "Purchase Cost",
-      align: "right",
-      render: (item) => <span className="tabular-nums">{formatCurrency(item.unitCost)}</span>,
-    },
-    {
-      key: "singleRate",
-      header: "Single Price",
-      align: "right",
-      render: (item) => (
-        <span className="tabular-nums text-muted-foreground">
-          {item.suggestedSinglePrice ? formatCurrency(item.suggestedSinglePrice) : "—"}
-        </span>
-      ),
-    },
-    {
-      key: "bulkRate",
-      header: "Wholesale",
-      align: "right",
-      render: (item) => (
-        <span className="tabular-nums text-primary font-semibold">
-          {item.suggestedBulkPrice ? formatCurrency(item.suggestedBulkPrice) : "—"}
-        </span>
-      ),
-    },
-    {
-      key: "total",
-      header: "Line Total",
-      align: "right",
-      render: (item) => (
-        <span className="tabular-nums font-bold">{formatCurrency(item.lineTotal)}</span>
-      ),
-    },
-  ];
-
   const renderAttachmentRow = (att: PurchaseAttachmentMeta) => {
     const url = purchasesService.getAttachmentUrl(detail!.id, att.id);
     const isImage = att.mimeType.startsWith("image/");
@@ -217,118 +157,125 @@ export function PurchaseDetailModal({
           <p className="text-xs text-muted-foreground py-8 text-center">Loading receive details...</p>
         ) : detail ? (
           <div className="space-y-4 text-xs">
-            <div className="grid sm:grid-cols-3 gap-3">
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Supplier
-                  </p>
-                  <p className="font-bold text-sm text-foreground">{detail.supplierName}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {[detail.supplierCompany, detail.supplierPhone].filter(Boolean).join(" · ") || "—"}
-                  </p>
-                  {detail.supplierInvoiceNo && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Supplier Bill: <span className="font-mono">{detail.supplierInvoiceNo}</span>
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Bill & Payment
-                  </p>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-muted-foreground">Total:</span>
-                    <span className="font-extrabold text-sm tabular-nums">
-                      {formatCurrency(detail.totalAmount)}
+            <ClassicInvoicePaper
+              documentTitle="PURCHASE INVOICE"
+              metaRows={[
+                { label: "DATE", value: detail.purchaseDate },
+                { label: "RECEIVE #", value: detail.purchaseNo },
+                { label: "SUPPLIER BILL", value: detail.supplierInvoiceNo || "—" },
+                {
+                  label: "STATUS",
+                  value: detail.status === "VOIDED" ? "VOIDED" : detail.paymentStatus,
+                  highlight: true,
+                },
+              ]}
+              partyTitle="SUPPLIER"
+              partyLines={[
+                { text: detail.supplierName, bold: true },
+                ...(detail.supplierCompany ? [{ text: detail.supplierCompany }] : []),
+                ...(detail.supplierPhone ? [{ text: `Phone: ${detail.supplierPhone}` }] : []),
+                { text: `Logged By: ${detail.createdByName}`, muted: true },
+              ]}
+              voidBanner={
+                detail.status === "VOIDED"
+                  ? `VOIDED (${formatDateTime(detail.voidedAt)}): ${detail.voidReason || "—"}`
+                  : null
+              }
+              columns={[
+                {
+                  key: "idx",
+                  header: "#",
+                  widthClass: "w-10",
+                  align: "center",
+                  render: (_item, idx) => <span className="font-mono text-slate-500">{idx + 1}</span>,
+                },
+                {
+                  key: "product",
+                  header: "Description",
+                  render: (item) => (
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.productName}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{item.productSku}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: "qty",
+                  header: "Qty",
+                  align: "right",
+                  render: (item) => (
+                    <span className="font-mono">
+                      {Number(item.qty)} {item.unitLabel}
                     </span>
-                  </div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-muted-foreground">Paid:</span>
-                    <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                      {formatCurrency(detail.paidAmount)}
+                  ),
+                },
+                {
+                  key: "cost",
+                  header: "Unit Cost",
+                  align: "right",
+                  render: (item) => <span className="font-mono">{formatCurrency(item.unitCost)}</span>,
+                },
+                {
+                  key: "total",
+                  header: "Amount",
+                  align: "right",
+                  render: (item) => (
+                    <span className="font-mono font-bold text-slate-900">
+                      {formatCurrency(item.lineTotal)}
                     </span>
-                  </div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-muted-foreground">Due:</span>
-                    <span className="font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                      {formatCurrency(detail.dueAmount)}
-                    </span>
-                  </div>
-                  <div className="pt-1 flex items-center gap-1.5">
-                    {detail.status === "VOIDED" ? (
-                      <Badge variant="destructive">VOIDED</Badge>
-                    ) : (
-                      <Badge
-                        variant={
-                          detail.paymentStatus === "PAID"
-                            ? "success"
-                            : detail.paymentStatus === "PARTIAL"
-                              ? "amber"
-                              : "warning"
-                        }
-                      >
-                        {detail.paymentStatus}
-                      </Badge>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Receive Audit
-                  </p>
-                  <p className="font-medium text-foreground">Created by {detail.createdByName}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Logged: {formatDateTime(detail.createdAt)}
-                  </p>
-                  {canPayThisReceive && onPayReceive && (
-                    <div className="pt-1.5">
-                      <Button
-                        size="xs"
-                        onClick={() => onPayReceive(detail.supplierId, detail.id)}
-                      >
-                        <Banknote className="size-3.5" />
-                        Pay Due ({formatCurrency(detail.dueAmount)})
-                      </Button>
+                  ),
+                },
+              ]}
+              rows={detail.items}
+              rowKey={(item) => item.id}
+              commentsTitle="OTHER COMMENTS & PAYMENTS"
+              commentsContent={
+                <>
+                  {detail.payments.length > 0 && (
+                    <div className="space-y-1">
+                      {detail.payments.map((pm, idx) => (
+                        <div key={pm.allocationId} className="flex justify-between gap-2">
+                          <span className="font-mono">
+                            {idx + 1}. {pm.voucherNo} ({pm.paymentMethod})
+                            {pm.status === "VOIDED" ? " [VOIDED]" : ""}
+                          </span>
+                          <span className="font-mono font-semibold">
+                            {formatCurrency(pm.allocatedAmount)}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
-                </CardContent>
-              </Card>
-            </div>
+                  {detail.notes && <p className="whitespace-pre-line">{detail.notes}</p>}
+                  {detail.payments.length === 0 && !detail.notes && (
+                    <p className="text-slate-500">
+                      1. Stock-in receive logged on {formatDateTime(detail.createdAt)}.
+                    </p>
+                  )}
+                </>
+              }
+              totals={[
+                {
+                  label: "TOTAL",
+                  value: formatCurrency(detail.totalAmount),
+                  isTotal: true,
+                },
+                {
+                  label: "Paid",
+                  value: formatCurrency(detail.paidAmount),
+                  valueClassName: "text-emerald-700",
+                },
+                {
+                  label: "Balance Due",
+                  value: formatCurrency(detail.dueAmount),
+                  valueClassName: Number(detail.dueAmount) > 0 ? "text-red-600 font-bold" : "",
+                },
+              ]}
+              leftSignatureLabel="Supplier Signature"
+              rightSignatureLabel="Authorized Signature"
+            />
 
-            {detail.status === "VOIDED" && (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-destructive">
-                <p className="font-bold">Receive Voided ({formatDateTime(detail.voidedAt)})</p>
-                <p className="text-[11px] mt-0.5">Reason: {detail.voidReason || "—"}</p>
-              </div>
-            )}
-
-            {detail.notes && (
-              <div className="rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
-                <span className="font-bold text-muted-foreground">Notes: </span>
-                <span className="text-foreground">{detail.notes}</span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <h4 className="font-bold text-foreground">
-                Received Products ({detail.items.length})
-              </h4>
-              <DataTable
-                ariaLabel="Purchase line items"
-                columns={itemColumns}
-                rows={detail.items}
-                rowKey={(item) => item.id}
-              />
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
+            <div className="no-print grid md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <h4 className="font-bold text-foreground flex items-center gap-1.5">
                   <Paperclip className="size-3.5 text-primary" />
@@ -419,8 +366,17 @@ export function PurchaseDetailModal({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
               <div className="flex flex-wrap items-center gap-2">
+                {canPayThisReceive && onPayReceive && (
+                  <Button
+                    size="sm"
+                    onClick={() => onPayReceive(detail.supplierId, detail.id)}
+                  >
+                    <Banknote className="size-3.5" />
+                    Pay Due ({formatCurrency(detail.dueAmount)})
+                  </Button>
+                )}
                 {canAttach && detail.status === "COMPLETED" && (
                   <Button
                     variant="outline"
@@ -449,9 +405,26 @@ export function PurchaseDetailModal({
                 )}
               </div>
 
-              <Button variant="outline" size="sm" onClick={onClose}>
-                Close
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => printDocument(`Purchase-${detail.purchaseNo}`)}
+                >
+                  <FileDown className="size-3.5" />
+                  Save PDF
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => printDocument(`Purchase-${detail.purchaseNo}`)}
+                >
+                  <Printer className="size-3.5" />
+                  Print Receive
+                </Button>
+                <Button variant="outline" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         ) : (

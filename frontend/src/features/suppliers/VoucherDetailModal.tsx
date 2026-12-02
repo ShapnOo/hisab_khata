@@ -2,18 +2,15 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, EyeOff, Lock } from "lucide-react";
+import { Ban, Eye, EyeOff, FileDown, Lock, Printer } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent } from "@/components/ui/Card";
 import { FieldWrapper, Input, Textarea } from "@/components/ui/FormField";
-import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { ClassicInvoicePaper } from "@/components/shared/ClassicInvoicePaper";
 import { NativeModal } from "@/components/shared/NativeModal";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { supplierPaymentsService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
-import type { SupplierPaymentDetail } from "@/types/api";
 
 export interface VoucherDetailModalProps {
   paymentId: string | null;
@@ -21,8 +18,6 @@ export interface VoucherDetailModalProps {
   onClose: () => void;
   onOpenPurchase?: (purchaseId: string) => void;
 }
-
-type AllocationRow = SupplierPaymentDetail["allocations"][number];
 
 export function VoucherDetailModal({
   paymentId,
@@ -67,52 +62,6 @@ export function VoucherDetailModal({
 
   const detail = detailQuery.data;
 
-  const allocationColumns: DataTableColumn<AllocationRow>[] = [
-    {
-      key: "purchaseNo",
-      header: "Receive No",
-      render: (a) => (
-        <div className="whitespace-nowrap">
-          <span className="font-mono font-bold text-primary">{a.purchaseNo}</span>
-          {a.supplierInvoiceNo && (
-            <p className="text-[10px] text-muted-foreground">Inv: {a.supplierInvoiceNo}</p>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "date",
-      header: "Receive Date",
-      render: (a) => <span className="text-muted-foreground whitespace-nowrap">{a.purchaseDate}</span>,
-    },
-    {
-      key: "total",
-      header: "Receive Total",
-      align: "right",
-      render: (a) => <span className="tabular-nums whitespace-nowrap">{formatCurrency(a.purchaseTotal)}</span>,
-    },
-    {
-      key: "allocated",
-      header: "Paid in Voucher",
-      align: "right",
-      render: (a) => (
-        <span className="tabular-nums whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
-          {formatCurrency(a.allocatedAmount)}
-        </span>
-      ),
-    },
-    {
-      key: "dueAfter",
-      header: "Current Receive Due",
-      align: "right",
-      render: (a) => (
-        <span className="tabular-nums whitespace-nowrap text-muted-foreground">
-          {formatCurrency(a.purchaseDueAfter)}
-        </span>
-      ),
-    },
-  ];
-
   return (
     <>
       <NativeModal
@@ -130,77 +79,110 @@ export function VoucherDetailModal({
           <p className="text-xs text-muted-foreground py-8 text-center">Loading voucher...</p>
         ) : detail ? (
           <div className="space-y-4 text-xs">
-            <div className="grid sm:grid-cols-3 gap-3">
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Supplier
-                  </p>
-                  <p className="font-bold text-sm text-foreground">{detail.supplierName}</p>
-                  {detail.supplierCompany && (
-                    <p className="text-[11px] text-muted-foreground">{detail.supplierCompany}</p>
+            <ClassicInvoicePaper
+              documentTitle="PAYMENT VOUCHER"
+              metaRows={[
+                { label: "DATE", value: formatDateTime(detail.paidAt) },
+                { label: "VOUCHER #", value: detail.voucherNo },
+                { label: "METHOD", value: detail.paymentMethod },
+                { label: "STATUS", value: detail.status, highlight: true },
+              ]}
+              partyTitle="PAID TO (SUPPLIER)"
+              partyLines={[
+                { text: detail.supplierName, bold: true },
+                ...(detail.supplierCompany ? [{ text: detail.supplierCompany }] : []),
+                { text: `Paid By: ${detail.paidByName}`, muted: true },
+                ...(detail.referenceNo ? [{ text: `Ref: ${detail.referenceNo}`, muted: true }] : []),
+              ]}
+              voidBanner={
+                detail.status === "VOIDED"
+                  ? `VOIDED (${formatDateTime(detail.voidedAt)}): ${detail.voidReason || "—"}`
+                  : null
+              }
+              columns={[
+                {
+                  key: "idx",
+                  header: "#",
+                  widthClass: "w-10",
+                  align: "center",
+                  render: (_a, idx) => <span className="font-mono text-slate-500">{idx + 1}</span>,
+                },
+                {
+                  key: "receive",
+                  header: "Settled Receive #",
+                  render: (a) =>
+                    onOpenPurchase ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPurchase(a.purchaseId)}
+                        className="font-mono font-bold text-[#334982] hover:underline print:text-slate-900 print:no-underline text-left"
+                      >
+                        {a.purchaseNo}
+                        {a.supplierInvoiceNo ? ` (Inv: ${a.supplierInvoiceNo})` : ""}
+                      </button>
+                    ) : (
+                      <span className="font-mono font-semibold">
+                        {a.purchaseNo}
+                        {a.supplierInvoiceNo ? ` (Inv: ${a.supplierInvoiceNo})` : ""}
+                      </span>
+                    ),
+                },
+                {
+                  key: "date",
+                  header: "Receive Date",
+                  render: (a) => <span className="font-mono text-slate-600">{a.purchaseDate}</span>,
+                },
+                {
+                  key: "total",
+                  header: "Receive Total",
+                  align: "right",
+                  render: (a) => <span className="font-mono">{formatCurrency(a.purchaseTotal)}</span>,
+                },
+                {
+                  key: "allocated",
+                  header: "Paid in Voucher",
+                  align: "right",
+                  render: (a) => (
+                    <span className="font-mono font-bold text-slate-900">
+                      {formatCurrency(a.allocatedAmount)}
+                    </span>
+                  ),
+                },
+                {
+                  key: "dueAfter",
+                  header: "Balance Due",
+                  align: "right",
+                  render: (a) => <span className="font-mono">{formatCurrency(a.purchaseDueAfter)}</span>,
+                },
+              ]}
+              rows={detail.allocations}
+              rowKey={(a) => a.id}
+              commentsTitle="OTHER COMMENTS"
+              commentsContent={
+                <>
+                  {detail.notes ? (
+                    <p className="whitespace-pre-line">{detail.notes}</p>
+                  ) : (
+                    <p className="text-slate-500">
+                      1. Settled {detail.allocations.length} stock-in receive(s) via{" "}
+                      {detail.paymentMethod}.
+                    </p>
                   )}
-                </CardContent>
-              </Card>
+                </>
+              }
+              totals={[
+                { label: "Method", value: detail.paymentMethod },
+                {
+                  label: "TOTAL PAID",
+                  value: formatCurrency(detail.amount),
+                  isTotal: true,
+                },
+              ]}
+              leftSignatureLabel="Supplier Signature"
+              rightSignatureLabel="Authorized Signature"
+            />
 
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Voucher Amount
-                  </p>
-                  <p className="text-xl font-extrabold tabular-nums text-primary">
-                    {formatCurrency(detail.amount)}
-                  </p>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="info">{detail.paymentMethod}</Badge>
-                    <Badge variant={detail.status === "VOIDED" ? "destructive" : "success"}>
-                      {detail.status}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Audit Metadata
-                  </p>
-                  <p className="text-foreground font-medium">Paid by {detail.paidByName}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Ref: {detail.referenceNo || "—"}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {detail.status === "VOIDED" && (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-destructive">
-                <p className="font-bold">Voucher Voided ({formatDateTime(detail.voidedAt)})</p>
-                <p className="text-[11px] mt-0.5">Reason: {detail.voidReason || "—"}</p>
-              </div>
-            )}
-
-            {detail.notes && (
-              <div className="rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
-                <span className="font-bold text-muted-foreground">Notes: </span>
-                <span className="text-foreground">{detail.notes}</span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <h4 className="font-bold text-foreground">
-                Settled Stock-In Receives ({detail.allocations.length})
-              </h4>
-              <DataTable
-                ariaLabel="Voucher allocations"
-                columns={allocationColumns}
-                rows={detail.allocations}
-                rowKey={(a) => a.id}
-                onRowClick={onOpenPurchase ? (a) => onOpenPurchase(a.purchaseId) : undefined}
-              />
-            </div>
-
-            <div className="flex justify-between items-center pt-2 border-t border-border">
+            <div className="no-print flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-border">
               {canVoid && detail.status === "COMPLETED" ? (
                 <Button
                   variant="destructiveSoft"
@@ -213,9 +195,26 @@ export function VoucherDetailModal({
               ) : (
                 <span />
               )}
-              <Button variant="outline" size="sm" onClick={onClose}>
-                Close
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => printDocument(`Voucher-${detail.voucherNo}`)}
+                >
+                  <FileDown className="size-3.5" />
+                  Save PDF
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => printDocument(`Voucher-${detail.voucherNo}`)}
+                >
+                  <Printer className="size-3.5" />
+                  Print Voucher
+                </Button>
+                <Button variant="outline" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         ) : (

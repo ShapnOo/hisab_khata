@@ -3,10 +3,9 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, FileDown, Printer, RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/FormField";
-import { BrandLogo } from "@/components/shared/BrandLogo";
+import { ClassicInvoicePaper } from "@/components/shared/ClassicInvoicePaper";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
@@ -91,207 +90,141 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Clean, Classy Printable Paper Invoice */}
-          <div className="printable-invoice rounded-xl border border-border/70 bg-white p-6 sm:p-8 text-slate-900 shadow-2xs space-y-6">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4 border-b-2 border-slate-900/10 pb-5">
-              <div className="space-y-1.5">
-                <BrandLogo size="md" />
-                <p className="text-xs text-slate-500">
-                  Dhaka, Bangladesh · Inventory &amp; Wholesale/Retail Billing
-                </p>
-              </div>
-
-              <div className="sm:text-right print:text-right space-y-1">
-                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                  Invoice
-                </div>
-                <div className="font-mono text-xl font-black tracking-tight text-slate-900">
-                  {sale.invoiceNo}
-                </div>
-                <div className="text-xs text-slate-500">{formatDateTime(sale.createdAt)}</div>
-                <div className="flex flex-wrap sm:justify-end gap-1.5 pt-1">
-                  <Badge
-                    variant={
-                      sale.paymentStatus === "PAID"
-                        ? "success"
-                        : sale.paymentStatus === "PARTIAL"
-                          ? "warning"
-                          : "destructive"
-                    }
-                  >
-                    {sale.paymentStatus}
-                  </Badge>
-                  {sale.status === "VOIDED" && <Badge variant="destructive">VOIDED</Badge>}
-                </div>
-              </div>
-            </div>
-
-            {/* Void Banner if Voided */}
-            {sale.status === "VOIDED" && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
-                <strong>VOIDED:</strong> {sale.voidReason || "Invoice voided"}
-                {sale.voidedAt ? ` · ${formatDateTime(sale.voidedAt)}` : ""}
-              </div>
-            )}
-
-            {/* Bill To & Invoice Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 text-xs">
-              <div className="space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Bill To
-                </div>
-                <div className="text-sm font-bold text-slate-900">{sale.customerName}</div>
-                {sale.customerPhone && <div className="text-slate-600">{sale.customerPhone}</div>}
-                {sale.customerAddress && (
-                  <div className="text-slate-500">{sale.customerAddress}</div>
-                )}
-              </div>
-
-              <div className="space-y-1 sm:text-right print:text-right">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Invoice Summary
-                </div>
-                <div className="text-slate-600">
-                  Sale Type:{" "}
-                  <span className="font-semibold text-slate-900">
-                    {sale.defaultSaleMode === "BULK" ? "Wholesale" : "Single Retail"}
+          <ClassicInvoicePaper
+            documentTitle="INVOICE"
+            metaRows={[
+              { label: "DATE", value: formatDateTime(sale.createdAt) },
+              { label: "INVOICE #", value: sale.invoiceNo },
+              {
+                label: "SALE TYPE",
+                value: sale.defaultSaleMode === "BULK" ? "Wholesale" : "Single Retail",
+              },
+              {
+                label: "STATUS",
+                value: sale.status === "VOIDED" ? "VOIDED" : sale.paymentStatus,
+                highlight: true,
+              },
+            ]}
+            partyTitle="BILL TO"
+            partyLines={[
+              { text: sale.customerName, bold: true },
+              ...(sale.customerPhone ? [{ text: `Phone: ${sale.customerPhone}` }] : []),
+              ...(sale.customerAddress ? [{ text: sale.customerAddress, muted: true }] : []),
+              { text: `Billed By: ${sale.createdByName || "Staff"}`, muted: true },
+            ]}
+            voidBanner={
+              sale.status === "VOIDED"
+                ? `VOIDED: ${sale.voidReason || "Invoice voided"}${
+                    sale.voidedAt ? ` · ${formatDateTime(sale.voidedAt)}` : ""
+                  }`
+                : null
+            }
+            columns={[
+              {
+                key: "idx",
+                header: "#",
+                widthClass: "w-10",
+                align: "center",
+                render: (_item, idx) => (
+                  <span className="font-mono text-slate-500">{idx + 1}</span>
+                ),
+              },
+              {
+                key: "desc",
+                header: "Description",
+                render: (item) => (
+                  <div>
+                    <div className="font-semibold text-slate-900">{item.productName}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {item.productSku}
+                      {item.productNameBn ? ` · ${item.productNameBn}` : ""}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                key: "qty",
+                header: "Qty",
+                align: "right",
+                render: (item) => (
+                  <span className="font-mono">
+                    {Number(item.qty).toLocaleString()} {item.unitLabel}
                   </span>
-                </div>
-                <div className="text-slate-600">
-                  Billed By:{" "}
-                  <span className="font-semibold text-slate-900">
-                    {sale.createdByName || "Staff"}
+                ),
+              },
+              {
+                key: "unitPrice",
+                header: "Unit Price",
+                align: "right",
+                render: (item) => (
+                  <span className="font-mono">{formatCurrency(item.unitPrice)}</span>
+                ),
+              },
+              {
+                key: "amount",
+                header: "Amount",
+                align: "right",
+                render: (item) => (
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatCurrency(item.lineTotal)}
                   </span>
-                </div>
-                <div className="text-slate-600">
-                  Items: <span className="font-semibold text-slate-900">{sale.items.length}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Clean Line Items Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-y border-slate-200 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-3 w-10">#</th>
-                    <th className="py-2.5 px-3">Item Description</th>
-                    <th className="py-2.5 px-3 text-right">Qty</th>
-                    <th className="py-2.5 px-3 text-right">Unit Price</th>
-                    <th className="py-2.5 px-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sale.items.map((item, idx) => (
-                    <tr key={item.id}>
-                      <td className="py-3 px-3 font-mono text-slate-400">{idx + 1}</td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900">{item.productName}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {item.productSku}
-                          {item.productNameBn ? ` · ${item.productNameBn}` : ""}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-slate-700">
-                        {Number(item.qty).toLocaleString()} {item.unitLabel}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-slate-700">
-                        {formatCurrency(item.unitPrice)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
-                        {formatCurrency(item.lineTotal)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Notes / Payments + Totals */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-6 pt-2">
-              <div className="sm:col-span-7 print:col-span-7 space-y-3 text-xs">
+                ),
+              },
+            ]}
+            rows={sale.items}
+            rowKey={(item) => item.id}
+            commentsTitle="OTHER COMMENTS & PAYMENTS"
+            commentsContent={
+              <>
                 {sale.payments.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Payments Received
-                    </div>
-                    <div className="space-y-1">
-                      {sale.payments.map((p) => (
-                        <div
-                          key={p.allocationId}
-                          className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-1.5 text-[11px]"
-                        >
-                          <span className="font-mono text-slate-700">
-                            {p.receiptNo} · {p.paymentMethod}
-                          </span>
-                          <span className="font-mono font-semibold text-slate-900">
-                            {formatCurrency(p.allocatedAmount)}
-                            {p.status === "VOIDED" ? " (VOIDED)" : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="space-y-1">
+                    {sale.payments.map((p, idx) => (
+                      <div key={p.allocationId} className="flex justify-between gap-2">
+                        <span className="font-mono">
+                          {idx + 1}. {p.receiptNo} ({p.paymentMethod})
+                          {p.status === "VOIDED" ? " [VOIDED]" : ""}
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {formatCurrency(p.allocatedAmount)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
-
-                {sale.notes && (
-                  <div className="space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Notes
-                    </div>
-                    <p className="text-slate-600 whitespace-pre-line">{sale.notes}</p>
-                  </div>
+                {sale.notes && <p className="whitespace-pre-line">{sale.notes}</p>}
+                {sale.payments.length === 0 && !sale.notes && (
+                  <p className="text-slate-500">
+                    1. Please quote invoice #{sale.invoiceNo} on all Baki payments.
+                  </p>
                 )}
-              </div>
-
-              <div className="sm:col-span-5 print:col-span-5 space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal</span>
-                  <span className="font-mono">{formatCurrency(sale.subtotalAmount)}</span>
-                </div>
-                {hasDiscount && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Discount</span>
-                    <span className="font-mono">-{formatCurrency(sale.discountAmount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
-                  <span>Total</span>
-                  <span className="font-mono">{formatCurrency(sale.totalAmount)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Paid</span>
-                  <span className="font-mono font-semibold text-emerald-700">
-                    {formatCurrency(sale.paidAmount)}
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-slate-100 pt-1.5 font-semibold">
-                  <span className="text-slate-700">Balance Due</span>
-                  <span
-                    className={`font-mono ${dueNum > 0 ? "text-red-600 font-bold" : "text-slate-900"}`}
-                  >
-                    {formatCurrency(sale.dueAmount)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Print Signature & Thank You Footer */}
-            <div className="grid grid-cols-2 gap-8 border-t border-slate-200 pt-8 text-[11px] text-slate-400">
-              <div>
-                <div className="w-40 border-b border-slate-300 pb-6" />
-                <div className="mt-1.5 font-medium text-slate-500">Customer Signature</div>
-              </div>
-              <div className="flex flex-col items-end">
-                <div className="w-40 border-b border-slate-300 pb-6" />
-                <div className="mt-1.5 font-medium text-slate-500">Authorized Signature</div>
-              </div>
-            </div>
-            <div className="text-center text-[11px] text-slate-400 pt-1">
-              Thank you for your business!
-            </div>
-          </div>
+              </>
+            }
+            totals={[
+              { label: "Subtotal", value: formatCurrency(sale.subtotalAmount) },
+              {
+                label: "Discount",
+                value: hasDiscount
+                  ? `-${formatCurrency(sale.discountAmount)}`
+                  : formatCurrency(0),
+                valueClassName: hasDiscount ? "text-amber-700" : "text-slate-500",
+              },
+              {
+                label: "TOTAL",
+                value: formatCurrency(sale.totalAmount),
+                isTotal: true,
+              },
+              {
+                label: "Paid",
+                value: formatCurrency(sale.paidAmount),
+                valueClassName: "text-emerald-700",
+              },
+              {
+                label: "Balance Due",
+                value: formatCurrency(sale.dueAmount),
+                valueClassName: dueNum > 0 ? "text-red-600 font-bold" : "text-slate-900",
+              },
+            ]}
+          />
 
           {/* Void Form (non-printable) */}
           {showVoidForm && sale.status === "COMPLETED" && (

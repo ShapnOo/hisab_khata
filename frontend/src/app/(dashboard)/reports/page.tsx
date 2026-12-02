@@ -15,10 +15,13 @@ import { Select } from "@/components/ui/FormField";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { SearchableSelect } from "@/components/shared/SearchableSelect";
+import { CustomerReceiptModal } from "@/features/customers/CustomerReceiptModal";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { reportsService } from "@/services";
+import { customersService } from "@/services/customers.service";
 import type { SaleMode } from "@/types/api";
 
 type ReportTab =
@@ -27,6 +30,7 @@ type ReportTab =
   | "sales"
   | "purchases"
   | "customer_baki"
+  | "customer_statement"
   | "supplier_payables"
   | "stock"
   | "variance";
@@ -37,6 +41,11 @@ const TABS: Array<{ id: ReportTab; label: string; title: string }> = [
   { id: "sales", label: "Sale Report", title: "Sales Register Report" },
   { id: "purchases", label: "Purchase Report", title: "Purchase (Stock-In) Report" },
   { id: "customer_baki", label: "Customer Baki", title: "Customer Baki Receivables Report" },
+  {
+    id: "customer_statement",
+    label: "Customer-Wise",
+    title: "Customer-Wise Payment & Due Statement",
+  },
   { id: "supplier_payables", label: "Supplier Payables", title: "Supplier Payables Report" },
   { id: "stock", label: "Stock Valuation", title: "Inventory Stock Valuation Report" },
   { id: "variance", label: "Price Variance & Staff", title: "Price Variance & Staff Collections" },
@@ -50,7 +59,9 @@ export default function ReportsPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [saleMode, setSaleMode] = useState<SaleMode | "">("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
 
   const profitQuery = useQuery({
     queryKey: ["profit-variance-report", fromDate, toDate, saleMode],
@@ -71,10 +82,43 @@ export default function ReportsPage() {
         to: toDate || undefined,
         saleMode,
       }),
-    enabled: canViewProfit && activeTab !== "variance",
+    enabled: canViewProfit && activeTab !== "variance" && activeTab !== "customer_statement",
+  });
+
+  const customersQuery = useQuery({
+    queryKey: ["report-customers-list"],
+    queryFn: () => customersService.list({ limit: 200 }),
+    enabled: canViewProfit && activeTab === "customer_statement",
+  });
+
+  const customerStatementQuery = useQuery({
+    queryKey: ["customer-statement-report", selectedCustomerId, fromDate, toDate, saleMode],
+    queryFn: () =>
+      reportsService.getCustomerStatement({
+        customerId: selectedCustomerId || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        saleMode,
+      }),
+    enabled: canViewProfit && activeTab === "customer_statement",
   });
 
   const activeTabMeta = TABS.find((t) => t.id === activeTab)!;
+
+  const customerOptions = useMemo(
+    () =>
+      (customersQuery.data?.data ?? []).map((c) => ({
+        value: c.id,
+        label: c.name,
+        sublabel: c.phone ?? c.customerType,
+        badge: Number(c.currentDue) > 0 ? `Due ${formatCurrency(c.currentDue)}` : undefined,
+      })),
+    [customersQuery.data],
+  );
+  const selectedCustomerName = useMemo(
+    () => customerOptions.find((c) => c.value === selectedCustomerId)?.label,
+    [customerOptions, selectedCustomerId],
+  );
 
   const totals = useMemo(() => {
     const b = businessQuery.data;
@@ -121,15 +165,25 @@ export default function ReportsPage() {
     );
   }
 
-  const isLoading = profitQuery.isLoading || businessQuery.isLoading;
+  const isLoading =
+    profitQuery.isLoading || businessQuery.isLoading || customerStatementQuery.isLoading;
   const pv = profitQuery.data;
   const biz = businessQuery.data;
+  const custStmt = customerStatementQuery.data;
   const needsProfit = activeTab === "pnl" || activeTab === "variance";
-  const needsBusiness = activeTab !== "variance";
+  const needsBusiness = activeTab !== "variance" && activeTab !== "customer_statement";
+  const needsCustomerStmt = activeTab === "customer_statement";
   const isTabReady =
-    (!needsProfit || Boolean(pv)) && (!needsBusiness || Boolean(biz && totals));
+    (!needsProfit || Boolean(pv)) &&
+    (!needsBusiness || Boolean(biz && totals)) &&
+    (!needsCustomerStmt || Boolean(custStmt));
 
   const filterLabel = [
+    activeTab === "customer_statement" && selectedCustomerName
+      ? `Customer: ${selectedCustomerName}`
+      : activeTab === "customer_statement"
+        ? "Customer: All Customers"
+        : null,
     fromDate ? `From: ${fromDate}` : "All Time",
     toDate ? `To: ${toDate}` : null,
     saleMode ? `Mode: ${saleMode === "BULK" ? "Wholesale" : "Single"}` : "Mode: All",
@@ -149,14 +203,30 @@ export default function ReportsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => printDocument(`Hisab-Khata-${activeTabMeta.title.replace(/[^a-zA-Z0-9]+/g, "-")}`)}
+                onClick={() =>
+                  printDocument(
+                    `Hisab-Khata-${activeTabMeta.title}${
+                      activeTab === "customer_statement" && selectedCustomerName
+                        ? `-${selectedCustomerName}`
+                        : ""
+                    }`.replace(/[^a-zA-Z0-9]+/g, "-"),
+                  )
+                }
               >
                 <FileDown className="size-4" />
                 Save PDF
               </Button>
               <Button
                 size="sm"
-                onClick={() => printDocument(`Hisab-Khata-${activeTabMeta.title.replace(/[^a-zA-Z0-9]+/g, "-")}`)}
+                onClick={() =>
+                  printDocument(
+                    `Hisab-Khata-${activeTabMeta.title}${
+                      activeTab === "customer_statement" && selectedCustomerName
+                        ? `-${selectedCustomerName}`
+                        : ""
+                    }`.replace(/[^a-zA-Z0-9]+/g, "-"),
+                  )
+                }
               >
                 <Printer className="size-4" />
                 Print Report
@@ -181,6 +251,18 @@ export default function ReportsPage() {
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border/70 bg-card px-3.5 py-2.5">
+          {activeTab === "customer_statement" && (
+            <div className="w-64">
+              <SearchableSelect
+                options={customerOptions}
+                value={selectedCustomerId}
+                onChange={setSelectedCustomerId}
+                placeholder="All Customers (Summary)"
+                searchPlaceholder="Search customer name or phone..."
+                ariaLabel="Filter by customer"
+              />
+            </div>
+          )}
           <div className="w-40">
             <DatePicker value={fromDate} onChange={setFromDate} placeholder="From date" />
           </div>
@@ -197,7 +279,7 @@ export default function ReportsPage() {
               <option value="BULK">Wholesale</option>
             </Select>
           </div>
-          {(fromDate || toDate || saleMode) && (
+          {(fromDate || toDate || saleMode || selectedCustomerId) && (
             <Button
               variant="ghost"
               size="xs"
@@ -205,6 +287,7 @@ export default function ReportsPage() {
                 setFromDate("");
                 setToDate("");
                 setSaleMode("");
+                setSelectedCustomerId("");
               }}
             >
               <RotateCcw className="size-3.5" />
@@ -938,6 +1021,336 @@ export default function ReportsPage() {
                 </div>
               </div>
             )}
+
+            {/* 5B. CUSTOMER-WISE PAYMENT & DUE STATEMENT */}
+            {activeTab === "customer_statement" && custStmt && (
+              <div className="space-y-5">
+                {custStmt.mode === "summary" ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <th className="py-2 px-2.5">Customer</th>
+                          <th className="py-2 px-2.5">Phone</th>
+                          <th className="py-2 px-2.5">Type</th>
+                          <th className="py-2 px-2.5 text-right">Invoices</th>
+                          <th className="py-2 px-2.5 text-right">Period Billed</th>
+                          <th className="py-2 px-2.5 text-right">Payments</th>
+                          <th className="py-2 px-2.5 text-right">Period Paid</th>
+                          <th className="py-2 px-2.5 text-right">Current Due</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {custStmt.customerSummaries.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-8 text-center text-slate-500">
+                              No customers found.
+                            </td>
+                          </tr>
+                        ) : (
+                          custStmt.customerSummaries.map((c) => (
+                            <tr key={c.customerId}>
+                              <td className="py-2 px-2.5 font-medium text-slate-900">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedCustomerId(c.customerId)}
+                                  className="font-semibold text-blue-700 hover:underline text-left"
+                                >
+                                  {c.name}
+                                </button>
+                              </td>
+                              <td className="py-2 px-2.5 font-mono text-slate-500">
+                                {c.phone ?? "—"}
+                              </td>
+                              <td className="py-2 px-2.5">{c.customerType}</td>
+                              <td className="py-2 px-2.5 text-right font-mono">{c.invoiceCount}</td>
+                              <td className="py-2 px-2.5 text-right font-mono">
+                                {formatCurrency(c.periodBilled)}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono">{c.paymentCount}</td>
+                              <td className="py-2 px-2.5 text-right font-mono text-emerald-700 font-semibold">
+                                {formatCurrency(c.periodPaid)}
+                              </td>
+                              <td
+                                className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                  Number(c.currentDue) > 0 ? "text-red-600" : "text-slate-700"
+                                }`}
+                              >
+                                {formatCurrency(c.currentDue)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      {custStmt.customerSummaries.length > 0 && (
+                        <tfoot>
+                          <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                            <td colSpan={3} className="py-2 px-2.5">
+                              Total ({custStmt.customerSummaries.length} customers)
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {custStmt.customerSummaries.reduce((a, c) => a + c.invoiceCount, 0)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {formatCurrency(
+                                custStmt.customerSummaries.reduce(
+                                  (a, c) => a + Number(c.periodBilled),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono">
+                              {custStmt.customerSummaries.reduce((a, c) => a + c.paymentCount, 0)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                              {formatCurrency(
+                                custStmt.customerSummaries.reduce(
+                                  (a, c) => a + Number(c.periodPaid),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                              {formatCurrency(
+                                custStmt.customerSummaries.reduce(
+                                  (a, c) => a + Number(c.currentDue),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {/* Customer & Period Summary */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                          Customer
+                        </div>
+                        <div className="mt-0.5 font-bold text-slate-900">
+                          {custStmt.customer.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {custStmt.customer.phone ?? "No phone"} · {custStmt.customer.customerType}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                          Opening Due
+                        </div>
+                        <div className="mt-0.5 font-mono text-sm font-bold text-slate-700">
+                          {formatCurrency(custStmt.summary.openingDue)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                          Period Billed ({custStmt.summary.invoiceCount})
+                        </div>
+                        <div className="mt-0.5 font-mono text-sm font-bold text-slate-900">
+                          {formatCurrency(custStmt.summary.totalBilled)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                          Period Paid ({custStmt.summary.paymentCount})
+                        </div>
+                        <div className="mt-0.5 font-mono text-sm font-bold text-emerald-700">
+                          {formatCurrency(custStmt.summary.totalPaid)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+                          {toDate ? "Period Closing Due" : "Current Total Due"}
+                        </div>
+                        <div
+                          className={`mt-0.5 font-mono text-sm font-black ${
+                            Number(custStmt.summary.closingDue) > 0
+                              ? "text-red-600"
+                              : "text-emerald-700"
+                          }`}
+                        >
+                          {formatCurrency(custStmt.summary.closingDue)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Date-Wise Summary Table */}
+                    <div>
+                      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Date-Wise Payment &amp; Due Summary ({custStmt.dailyRows.length} days)
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              <th className="py-2 px-2.5">Date</th>
+                              <th className="py-2 px-2.5 text-right">Invoices</th>
+                              <th className="py-2 px-2.5 text-right">Payments</th>
+                              <th className="py-2 px-2.5 text-right">Billed Amount</th>
+                              <th className="py-2 px-2.5 text-right">Paid Amount</th>
+                              <th className="py-2 px-2.5 text-right">Net Change</th>
+                              <th className="py-2 px-2.5 text-right">Closing Due</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {custStmt.dailyRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="py-6 text-center text-slate-500">
+                                  No invoices or payments found in the selected date range.
+                                </td>
+                              </tr>
+                            ) : (
+                              custStmt.dailyRows.map((d) => (
+                                <tr key={d.date}>
+                                  <td className="py-2 px-2.5 font-mono font-semibold text-slate-900">
+                                    {d.date}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono">
+                                    {d.invoiceCount}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono">
+                                    {d.paymentCount}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono">
+                                    {formatCurrency(d.billedAmount)}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono font-semibold text-emerald-700">
+                                    {formatCurrency(d.paidAmount)}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-2.5 text-right font-mono ${
+                                      Number(d.netChange) > 0
+                                        ? "text-red-600"
+                                        : Number(d.netChange) < 0
+                                          ? "text-emerald-700"
+                                          : "text-slate-500"
+                                    }`}
+                                  >
+                                    {Number(d.netChange) > 0 ? "+" : ""}
+                                    {formatCurrency(d.netChange)}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                      Number(d.closingDue) > 0 ? "text-red-600" : "text-slate-800"
+                                    }`}
+                                  >
+                                    {formatCurrency(d.closingDue)}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                          {custStmt.dailyRows.length > 0 && (
+                            <tfoot>
+                              <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                                <td className="py-2 px-2.5">Period Total</td>
+                                <td className="py-2 px-2.5 text-right font-mono">
+                                  {custStmt.summary.invoiceCount}
+                                </td>
+                                <td className="py-2 px-2.5 text-right font-mono">
+                                  {custStmt.summary.paymentCount}
+                                </td>
+                                <td className="py-2 px-2.5 text-right font-mono">
+                                  {formatCurrency(custStmt.summary.totalBilled)}
+                                </td>
+                                <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                                  {formatCurrency(custStmt.summary.totalPaid)}
+                                </td>
+                                <td className="py-2 px-2.5 text-right font-mono">—</td>
+                                <td className="py-2 px-2.5 text-right font-mono text-red-600">
+                                  {formatCurrency(custStmt.summary.closingDue)}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          )}
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Detailed Chronological Ledger */}
+                    <div>
+                      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Transaction Ledger ({custStmt.transactions.length})
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-y border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              <th className="py-2 px-2.5">Date &amp; Time</th>
+                              <th className="py-2 px-2.5">Type</th>
+                              <th className="py-2 px-2.5">Reference</th>
+                              <th className="py-2 px-2.5">Mode / Method</th>
+                              <th className="py-2 px-2.5 text-right">Billed</th>
+                              <th className="py-2 px-2.5 text-right">Paid</th>
+                              <th className="py-2 px-2.5 text-right">Running Due</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {custStmt.transactions.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="py-6 text-center text-slate-500">
+                                  No transactions in selected date range.
+                                </td>
+                              </tr>
+                            ) : (
+                              custStmt.transactions.map((tx) => (
+                                <tr key={`${tx.type}-${tx.id}`}>
+                                  <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
+                                    {formatDateTime(tx.date)}
+                                  </td>
+                                  <td className="py-2 px-2.5">
+                                    <Badge variant={tx.type === "PAYMENT" ? "success" : "info"}>
+                                      {tx.type === "PAYMENT" ? "Payment" : "Sale"}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2 px-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        tx.type === "SALE"
+                                          ? setSelectedSaleId(tx.id)
+                                          : setSelectedReceiptId(tx.id)
+                                      }
+                                      className="font-mono font-semibold text-blue-700 hover:underline"
+                                    >
+                                      {tx.referenceNo}
+                                    </button>
+                                  </td>
+                                  <td className="py-2 px-2.5 text-slate-600">{tx.modeOrMethod}</td>
+                                  <td className="py-2 px-2.5 text-right font-mono">
+                                    {Number(tx.billedAmount) > 0
+                                      ? formatCurrency(tx.billedAmount)
+                                      : "—"}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono font-semibold text-emerald-700">
+                                    {Number(tx.paidAmount) > 0
+                                      ? formatCurrency(tx.paidAmount)
+                                      : "—"}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                      Number(tx.balanceAfter) > 0
+                                        ? "text-red-600"
+                                        : "text-slate-800"
+                                    }`}
+                                  >
+                                    {formatCurrency(tx.balanceAfter)}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -945,6 +1358,12 @@ export default function ReportsPage() {
       <SaleInvoiceModal
         saleId={selectedSaleId}
         onClose={() => setSelectedSaleId(null)}
+      />
+
+      <CustomerReceiptModal
+        paymentId={selectedReceiptId}
+        onClose={() => setSelectedReceiptId(null)}
+        canVoid={hasPermission("sales:void")}
       />
     </div>
   );

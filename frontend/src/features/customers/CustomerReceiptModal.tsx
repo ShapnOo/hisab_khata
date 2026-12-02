@@ -2,26 +2,21 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, EyeOff, Lock } from "lucide-react";
+import { Ban, Eye, EyeOff, FileDown, Lock, Printer } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent } from "@/components/ui/Card";
 import { FieldWrapper, Input, Textarea } from "@/components/ui/FormField";
-import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
+import { ClassicInvoicePaper } from "@/components/shared/ClassicInvoicePaper";
 import { NativeModal } from "@/components/shared/NativeModal";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { customerPaymentsService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
-import type { CustomerPaymentDetail } from "@/types/api";
 
 export interface CustomerReceiptModalProps {
   paymentId: string | null;
   canVoid: boolean;
   onClose: () => void;
 }
-
-type AllocationRow = CustomerPaymentDetail["allocations"][number];
 
 export function CustomerReceiptModal({
   paymentId,
@@ -64,45 +59,6 @@ export function CustomerReceiptModal({
 
   const detail = detailQuery.data;
 
-  const allocationColumns: DataTableColumn<AllocationRow>[] = [
-    {
-      key: "inv",
-      header: "Invoice No",
-      render: (a) => (
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
-          <span className="font-mono font-bold text-primary">{a.invoiceNo}</span>
-          <Badge variant="neutral">{a.defaultSaleMode}</Badge>
-        </div>
-      ),
-    },
-    {
-      key: "total",
-      header: "Invoice Total",
-      align: "right",
-      render: (a) => <span className="tabular-nums whitespace-nowrap">{formatCurrency(a.saleTotal)}</span>,
-    },
-    {
-      key: "collected",
-      header: "Collected",
-      align: "right",
-      render: (a) => (
-        <span className="tabular-nums whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
-          {formatCurrency(a.allocatedAmount)}
-        </span>
-      ),
-    },
-    {
-      key: "dueAfter",
-      header: "Current Due",
-      align: "right",
-      render: (a) => (
-        <span className="tabular-nums whitespace-nowrap text-muted-foreground">
-          {formatCurrency(a.saleDueAfter)}
-        </span>
-      ),
-    },
-  ];
-
   return (
     <>
       <NativeModal
@@ -120,80 +76,101 @@ export function CustomerReceiptModal({
           <p className="text-xs text-muted-foreground py-8 text-center">Loading receipt...</p>
         ) : detail ? (
           <div className="space-y-4 text-xs">
-            <div className="grid sm:grid-cols-3 gap-3">
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Customer
-                  </p>
-                  <p className="font-bold text-sm text-foreground">{detail.customerName}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {detail.customerPhone || detail.customerType}
-                  </p>
-                </CardContent>
-              </Card>
+            <ClassicInvoicePaper
+              documentTitle="PAYMENT RECEIPT"
+              metaRows={[
+                { label: "DATE", value: formatDateTime(detail.paidAt) },
+                { label: "RECEIPT #", value: detail.receiptNo },
+                { label: "METHOD", value: detail.paymentMethod },
+                { label: "STATUS", value: detail.status, highlight: true },
+              ]}
+              partyTitle="RECEIVED FROM (CUSTOMER)"
+              partyLines={[
+                { text: detail.customerName, bold: true },
+                ...(detail.customerPhone ? [{ text: `Phone: ${detail.customerPhone}` }] : []),
+                { text: `Type: ${detail.customerType}`, muted: true },
+                { text: `Received By: ${detail.receivedByName}`, muted: true },
+                ...(detail.referenceNo ? [{ text: `Ref: ${detail.referenceNo}`, muted: true }] : []),
+              ]}
+              voidBanner={
+                detail.status === "VOIDED"
+                  ? `VOIDED (${formatDateTime(detail.voidedAt)}): ${detail.voidReason || "—"}`
+                  : null
+              }
+              columns={[
+                {
+                  key: "idx",
+                  header: "#",
+                  widthClass: "w-10",
+                  align: "center",
+                  render: (_a, idx) => <span className="font-mono text-slate-500">{idx + 1}</span>,
+                },
+                {
+                  key: "inv",
+                  header: "Invoice #",
+                  render: (a) => (
+                    <span className="font-mono font-bold text-slate-900">
+                      {a.invoiceNo} ({a.defaultSaleMode === "BULK" ? "Wholesale" : "Single"})
+                    </span>
+                  ),
+                },
+                {
+                  key: "total",
+                  header: "Invoice Total",
+                  align: "right",
+                  render: (a) => <span className="font-mono">{formatCurrency(a.saleTotal)}</span>,
+                },
+                {
+                  key: "collected",
+                  header: "Collected",
+                  align: "right",
+                  render: (a) => (
+                    <span className="font-mono font-bold text-slate-900">
+                      {formatCurrency(a.allocatedAmount)}
+                    </span>
+                  ),
+                },
+                {
+                  key: "dueAfter",
+                  header: "Current Due",
+                  align: "right",
+                  render: (a) => <span className="font-mono">{formatCurrency(a.saleDueAfter)}</span>,
+                },
+              ]}
+              rows={detail.allocations}
+              rowKey={(a) => a.id}
+              commentsTitle="OTHER COMMENTS"
+              commentsContent={
+                <>
+                  {detail.notes ? (
+                    <p className="whitespace-pre-line">{detail.notes}</p>
+                  ) : (
+                    <p className="text-slate-500">
+                      1. Received via {detail.paymentMethod}
+                      {Number(detail.generalCollectedAmount) > 0
+                        ? ` (incl. ${formatCurrency(detail.generalCollectedAmount)} opening/general Baki)`
+                        : ""}
+                      .
+                    </p>
+                  )}
+                </>
+              }
+              totals={[
+                {
+                  label: "Opening / General",
+                  value: formatCurrency(detail.generalCollectedAmount),
+                },
+                {
+                  label: "TOTAL COLLECTED",
+                  value: formatCurrency(detail.amount),
+                  isTotal: true,
+                },
+              ]}
+              leftSignatureLabel="Customer Signature"
+              rightSignatureLabel="Authorized Signature"
+            />
 
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Total Collected
-                  </p>
-                  <p className="text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {formatCurrency(detail.amount)}
-                  </p>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="info">{detail.paymentMethod}</Badge>
-                    <Badge variant={detail.status === "VOIDED" ? "destructive" : "success"}>
-                      {detail.status}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="pt-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Breakdown &amp; Audit
-                  </p>
-                  <p className="text-[11px] text-foreground">
-                    Opening/General: {formatCurrency(detail.generalCollectedAmount)}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    By {detail.receivedByName} · Ref: {detail.referenceNo || "—"}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {detail.status === "VOIDED" && (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-destructive">
-                <p className="font-bold">Receipt Voided ({formatDateTime(detail.voidedAt)})</p>
-                <p className="text-[11px] mt-0.5">Reason: {detail.voidReason || "—"}</p>
-              </div>
-            )}
-
-            {detail.notes && (
-              <div className="rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
-                <span className="font-bold text-muted-foreground">Notes: </span>
-                <span className="text-foreground">{detail.notes}</span>
-              </div>
-            )}
-
-            {detail.allocations.length > 0 && (
-              <div className="space-y-1.5">
-                <h4 className="font-bold text-foreground">
-                  Settled Sales Invoices ({detail.allocations.length})
-                </h4>
-                <DataTable
-                  ariaLabel="Receipt invoice allocations"
-                  columns={allocationColumns}
-                  rows={detail.allocations}
-                  rowKey={(a) => a.id}
-                />
-              </div>
-            )}
-
-            <div className="flex justify-between items-center pt-2 border-t border-border">
+            <div className="no-print flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-border">
               {canVoid && detail.status === "COMPLETED" ? (
                 <Button
                   variant="destructiveSoft"
@@ -206,9 +183,26 @@ export function CustomerReceiptModal({
               ) : (
                 <span />
               )}
-              <Button variant="outline" size="sm" onClick={onClose}>
-                Close
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => printDocument(`Receipt-${detail.receiptNo}`)}
+                >
+                  <FileDown className="size-3.5" />
+                  Save PDF
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => printDocument(`Receipt-${detail.receiptNo}`)}
+                >
+                  <Printer className="size-3.5" />
+                  Print Receipt
+                </Button>
+                <Button variant="outline" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         ) : (
