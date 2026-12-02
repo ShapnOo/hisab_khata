@@ -29,9 +29,11 @@ export default function CategoriesPage() {
   const [activeTab, setActiveTab] = useState<"categories" | "subcategories" | "brands">("categories");
   const [catPage, setCatPage] = useState(1);
   const [catSearch, setCatSearch] = useState("");
+  const [catSortBy, setCatSortBy] = useState<"newest" | "oldest" | "name_asc" | "name_desc">("newest");
   const debouncedCatSearch = useDebouncedValue(catSearch, 250);
   const [subPage, setSubPage] = useState(1);
   const [subSearch, setSubSearch] = useState("");
+  const [subSortBy, setSubSortBy] = useState<"newest" | "oldest" | "name_asc" | "name_desc">("newest");
   const debouncedSubSearch = useDebouncedValue(subSearch, 250);
   const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
 
@@ -60,24 +62,30 @@ export default function CategoriesPage() {
   });
 
   const parentTableQuery = useQuery({
-    queryKey: ["categories", "parents-table", { catPage, catSearch: debouncedCatSearch }],
+    queryKey: ["categories", "parents-table", { catPage, catSearch: debouncedCatSearch, catSortBy }],
     queryFn: () =>
       categoriesService.list({
         page: catPage,
         limit: 15,
         onlyParents: true,
         search: debouncedCatSearch.trim() || undefined,
+        sortBy: catSortBy,
       }),
     enabled: activeTab === "categories",
   });
 
   const subTableQuery = useQuery({
-    queryKey: ["categories", "subs-table", { subPage, subSearch: debouncedSubSearch, selectedParentId }],
+    queryKey: [
+      "categories",
+      "subs-table",
+      { subPage, subSearch: debouncedSubSearch, selectedParentId, subSortBy },
+    ],
     queryFn: () =>
       categoriesService.list({
         page: subPage,
         limit: 15,
         onlySubcategories: true,
+        sortBy: subSortBy,
         parentId: selectedParentId ?? undefined,
         search: debouncedSubSearch.trim() || undefined,
       }),
@@ -445,6 +453,22 @@ export default function CategoriesPage() {
             setCatPage(1);
           }}
           searchPlaceholder="Search main categories..."
+          filters={
+            <Select
+              className="w-44"
+              aria-label="Sort categories"
+              value={catSortBy}
+              onChange={(e) => {
+                setCatSortBy(e.target.value as "newest" | "oldest" | "name_asc" | "name_desc");
+                setCatPage(1);
+              }}
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="name_asc">Alphabetical (A → Z)</option>
+              <option value="name_desc">Alphabetical (Z → A)</option>
+            </Select>
+          }
           pagination={parentTableQuery.data?.meta}
           onPageChange={setCatPage}
           onRowClick={(c) => {
@@ -468,22 +492,38 @@ export default function CategoriesPage() {
           }}
           searchPlaceholder="Search subcategories..."
           filters={
-            <Select
-              className="w-52"
-              aria-label="Filter by main category"
-              value={selectedParentId ?? ""}
-              onChange={(e) => {
-                setSelectedParentId(e.target.value || null);
-                setSubPage(1);
-              }}
-            >
-              <option value="">All Main Categories</option>
-              {parentCategories.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                className="w-52"
+                aria-label="Filter by main category"
+                value={selectedParentId ?? ""}
+                onChange={(e) => {
+                  setSelectedParentId(e.target.value || null);
+                  setSubPage(1);
+                }}
+              >
+                <option value="">All Main Categories</option>
+                {parentCategories.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                className="w-44"
+                aria-label="Sort subcategories"
+                value={subSortBy}
+                onChange={(e) => {
+                  setSubSortBy(e.target.value as "newest" | "oldest" | "name_asc" | "name_desc");
+                  setSubPage(1);
+                }}
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="name_asc">Alphabetical (A → Z)</option>
+                <option value="name_desc">Alphabetical (Z → A)</option>
+              </Select>
+            </div>
           }
           pagination={subTableQuery.data?.meta}
           onPageChange={setSubPage}

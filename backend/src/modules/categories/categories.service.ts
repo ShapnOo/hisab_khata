@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
@@ -88,6 +88,15 @@ export async function listCategories(query: ListCategoriesQuery) {
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.limit;
 
+  const orderClause =
+    query.sortBy === "oldest"
+      ? asc(categories.createdAt)
+      : query.sortBy === "name_asc"
+        ? asc(categories.name)
+        : query.sortBy === "name_desc"
+          ? desc(categories.name)
+          : desc(categories.createdAt);
+
   const [rows, countRows] = await Promise.all([
     db
       .select({
@@ -105,10 +114,7 @@ export async function listCategories(query: ListCategoriesQuery) {
       .from(categories)
       .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
       .where(whereClause)
-      .orderBy(
-        asc(sql`CASE WHEN ${categories.parentId} IS NULL THEN 0 ELSE 1 END`),
-        asc(categories.name),
-      )
+      .orderBy(orderClause, desc(categories.createdAt))
       .limit(query.limit)
       .offset(offset),
     db

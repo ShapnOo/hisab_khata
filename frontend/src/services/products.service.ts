@@ -54,6 +54,7 @@ export const categoriesService = {
       onlyParents?: boolean;
       onlySubcategories?: boolean;
       activeOnly?: boolean;
+      sortBy?: "newest" | "oldest" | "name_asc" | "name_desc";
     } = {},
   ) {
     const sp = new URLSearchParams();
@@ -64,6 +65,7 @@ export const categoriesService = {
     if (params.onlyParents) sp.set("onlyParents", "true");
     if (params.onlySubcategories) sp.set("onlySubcategories", "true");
     if (params.activeOnly) sp.set("activeOnly", "true");
+    if (params.sortBy) sp.set("sortBy", params.sortBy);
     const qs = sp.toString();
     return apiRequest<CategoryRecord[]>(`/api/v1/categories${qs ? `?${qs}` : ""}`);
   },
@@ -132,6 +134,7 @@ export const productsService = {
     lowStockOnly?: boolean;
     activeOnly?: boolean;
     isActive?: "true" | "false";
+    sortBy?: "newest" | "oldest" | "name_asc" | "name_desc";
   }) {
     const sp = new URLSearchParams();
     if (params.page) sp.set("page", String(params.page));
@@ -143,6 +146,7 @@ export const productsService = {
     if (params.lowStockOnly) sp.set("lowStockOnly", "true");
     if (params.activeOnly) sp.set("activeOnly", "true");
     if (params.isActive) sp.set("isActive", params.isActive);
+    if (params.sortBy) sp.set("sortBy", params.sortBy);
     const qs = sp.toString();
     return apiRequest<ProductRecord[]>(`/api/v1/products${qs ? `?${qs}` : ""}`);
   },

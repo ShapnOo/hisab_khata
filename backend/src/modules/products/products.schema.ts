@@ -37,6 +37,7 @@ export const listProductsQuerySchema = paginationQuerySchema
       .enum(["true", "false"])
       .transform((v) => v === "true")
       .optional(),
+    sortBy: z.enum(["newest", "oldest", "name_asc", "name_desc"]).default("newest"),
   })
   .strict();
 

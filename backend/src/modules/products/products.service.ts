@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, eq, ilike, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
@@ -144,6 +144,15 @@ export async function listProducts(query: ListProductsQuery, canViewCost: boolea
   const whereClause = and(...conditions);
   const offset = (query.page - 1) * query.limit;
 
+  const orderClause =
+    query.sortBy === "oldest"
+      ? asc(products.createdAt)
+      : query.sortBy === "name_asc"
+        ? asc(products.name)
+        : query.sortBy === "name_desc"
+          ? desc(products.name)
+          : desc(products.createdAt);
+
   const [rows, countRows] = await Promise.all([
     db
       .select({
@@ -177,7 +186,7 @@ export async function listProducts(query: ListProductsQuery, canViewCost: boolea
       .leftJoin(subCategories, eq(products.subcategoryId, subCategories.id))
       .leftJoin(brands, eq(products.brandId, brands.id))
       .where(whereClause)
-      .orderBy(asc(products.name))
+      .orderBy(orderClause, desc(products.createdAt))
       .limit(query.limit)
       .offset(offset),
     db

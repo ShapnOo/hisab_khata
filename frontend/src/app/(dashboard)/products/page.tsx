@@ -42,6 +42,7 @@ export default function ProductsPage() {
   const [brandId, setBrandId] = useState("");
   const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name_asc" | "name_desc">("newest");
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
@@ -73,7 +74,7 @@ export default function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: [
       "products",
-      { page, search: debouncedSearch, categoryId, subcategoryId, brandId, isActiveFilter, lowStockOnly },
+      { page, search: debouncedSearch, categoryId, subcategoryId, brandId, isActiveFilter, lowStockOnly, sortBy },
     ],
     queryFn: () =>
       productsService.list({
@@ -85,6 +86,7 @@ export default function ProductsPage() {
         brandId: brandId || undefined,
         isActive: isActiveFilter || undefined,
         lowStockOnly,
+        sortBy,
       }),
   });
 
@@ -353,6 +355,20 @@ export default function ProductsPage() {
               <option value="">All Status</option>
               <option value="true">Active Only</option>
               <option value="false">Inactive</option>
+            </Select>
+            <Select
+              aria-label="Sort products"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as "newest" | "oldest" | "name_asc" | "name_desc");
+                setPage(1);
+              }}
+              className="w-44 h-9"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="name_asc">Alphabetical (A → Z)</option>
+              <option value="name_desc">Alphabetical (Z → A)</option>
             </Select>
             <Button
               variant={lowStockOnly ? "destructiveSoft" : "outline"}
