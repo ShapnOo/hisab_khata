@@ -473,6 +473,11 @@ export function PurchasePaymentSummaryCard({
         >
           Save Stock-In Receive
         </Button>
+        {!canSubmit && (
+          <p className="text-[11px] text-center text-muted-foreground">
+            Select a supplier and at least 1 product to enable saving.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

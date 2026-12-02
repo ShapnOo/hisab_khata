@@ -382,118 +382,133 @@ export default function NewPurchasePage() {
         <div className="lg:col-span-2 space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle>Supplier & Challan Info</CardTitle>
+              <CardTitle>Supplier, Challan &amp; Gatepass Info</CardTitle>
             </CardHeader>
-            <CardContent className="grid sm:grid-cols-3 gap-3.5 text-xs">
-              <FieldWrapper label="Supplier" required className="sm:col-span-1">
-                <SearchableSelect
-                  options={supplierOptions}
-                  value={supplierId}
-                  onChange={(val) => {
-                    setSupplierId(val);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="Select supplier..."
-                  searchPlaceholder="Search supplier..."
-                  quickAddLabel={canQuickAddSupplier ? "+ Add New Supplier" : undefined}
-                  onQuickAdd={canQuickAddSupplier ? () => setQuickSupplierOpen(true) : undefined}
-                />
-              </FieldWrapper>
+            <CardContent className="space-y-4 text-xs">
+              {/* Row 1: Supplier, Date & Bill No */}
+              <div className="grid sm:grid-cols-3 gap-3.5">
+                <FieldWrapper label="Supplier" required>
+                  <SearchableSelect
+                    options={supplierOptions}
+                    value={supplierId}
+                    onChange={(val) => {
+                      setSupplierId(val);
+                      setIdempotencyKey(generateUUID());
+                    }}
+                    placeholder="Select supplier..."
+                    searchPlaceholder="Search supplier..."
+                    quickAddLabel={canQuickAddSupplier ? "+ Add New Supplier" : undefined}
+                    onQuickAdd={canQuickAddSupplier ? () => setQuickSupplierOpen(true) : undefined}
+                  />
+                </FieldWrapper>
 
-              <FieldWrapper label="Stock-In Date" required>
-                <DatePicker
-                  value={purchaseDate}
-                  onChange={(val) => {
-                    setPurchaseDate(val);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                />
-              </FieldWrapper>
+                <FieldWrapper label="Stock-In Date" required>
+                  <DatePicker
+                    value={purchaseDate}
+                    onChange={(val) => {
+                      setPurchaseDate(val);
+                      setIdempotencyKey(generateUUID());
+                    }}
+                  />
+                </FieldWrapper>
 
-              <FieldWrapper label="Supplier Bill / Invoice No" htmlFor="stk-inv-no">
-                <Input
-                  id="stk-inv-no"
-                  value={supplierInvoiceNo}
-                  onChange={(e) => setSupplierInvoiceNo(e.target.value)}
-                  placeholder="Optional ref no"
-                />
-              </FieldWrapper>
+                <FieldWrapper label="Supplier Bill / Invoice No" htmlFor="stk-inv-no">
+                  <Input
+                    id="stk-inv-no"
+                    value={supplierInvoiceNo}
+                    onChange={(e) => setSupplierInvoiceNo(e.target.value)}
+                    placeholder="Optional bill / invoice no"
+                  />
+                </FieldWrapper>
+              </div>
 
-              <FieldWrapper label="Challan No" htmlFor="stk-challan-no">
-                <Input
-                  id="stk-challan-no"
-                  value={challanNo}
-                  onChange={(e) => {
-                    setChallanNo(e.target.value);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="Optional challan no"
-                />
-              </FieldWrapper>
+              {/* Row 2: Challan & Gatepass Details */}
+              <div className="rounded-xl border border-border/70 bg-muted/25 p-3.5 space-y-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Challan &amp; Gatepass Details (Optional)
+                </p>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <FieldWrapper label="Challan No" htmlFor="stk-challan-no">
+                    <Input
+                      id="stk-challan-no"
+                      value={challanNo}
+                      onChange={(e) => {
+                        setChallanNo(e.target.value);
+                        setIdempotencyKey(generateUUID());
+                      }}
+                      placeholder="Challan #"
+                    />
+                  </FieldWrapper>
 
-              <FieldWrapper label="Challan Date">
-                <DatePicker
-                  value={challanDate}
-                  onChange={(val) => {
-                    setChallanDate(val);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="Select challan date"
-                />
-              </FieldWrapper>
+                  <FieldWrapper label="Challan Date">
+                    <DatePicker
+                      value={challanDate}
+                      onChange={(val) => {
+                        setChallanDate(val);
+                        setIdempotencyKey(generateUUID());
+                      }}
+                      placeholder="Challan date"
+                    />
+                  </FieldWrapper>
 
-              <FieldWrapper label="Gatepass No" htmlFor="stk-gatepass-no">
-                <Input
-                  id="stk-gatepass-no"
-                  value={gatepassNo}
-                  onChange={(e) => {
-                    setGatepassNo(e.target.value);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="Optional gatepass no"
-                />
-              </FieldWrapper>
+                  <FieldWrapper label="Gatepass No" htmlFor="stk-gatepass-no">
+                    <Input
+                      id="stk-gatepass-no"
+                      value={gatepassNo}
+                      onChange={(e) => {
+                        setGatepassNo(e.target.value);
+                        setIdempotencyKey(generateUUID());
+                      }}
+                      placeholder="Gatepass #"
+                    />
+                  </FieldWrapper>
 
-              <FieldWrapper label="Gatepass Date">
-                <DatePicker
-                  value={gatepassDate}
-                  onChange={(val) => {
-                    setGatepassDate(val);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="Select gatepass date"
-                />
-              </FieldWrapper>
+                  <FieldWrapper label="Gatepass Date">
+                    <DatePicker
+                      value={gatepassDate}
+                      onChange={(val) => {
+                        setGatepassDate(val);
+                        setIdempotencyKey(generateUUID());
+                      }}
+                      placeholder="Gatepass date"
+                    />
+                  </FieldWrapper>
+                </div>
+              </div>
 
-              <FieldWrapper
-                label="Other Costing (৳)"
-                htmlFor="stk-other-cost"
-                hint="Transport, labor, van fare, packaging (added to Purchase & P&L reports)"
-              >
-                <Input
-                  id="stk-other-cost"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={otherCostAmount}
-                  onChange={(e) => {
-                    setOtherCostAmount(e.target.value);
-                    setIdempotencyKey(generateUUID());
-                  }}
-                  placeholder="0.00"
-                />
-              </FieldWrapper>
+              {/* Row 3: Other Costing & Note */}
+              <div className="grid sm:grid-cols-3 gap-3.5">
+                <FieldWrapper
+                  label="Other Costing (৳)"
+                  htmlFor="stk-other-cost"
+                  hint="Transport, labor, van fare, packaging"
+                >
+                  <Input
+                    id="stk-other-cost"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={otherCostAmount}
+                    onChange={(e) => {
+                      setOtherCostAmount(e.target.value);
+                      setIdempotencyKey(generateUUID());
+                    }}
+                    placeholder="0.00"
+                  />
+                </FieldWrapper>
 
-              <FieldWrapper label="Other Cost Note" htmlFor="stk-other-note" className="sm:col-span-2">
-                <Input
-                  id="stk-other-note"
-                  value={otherCostNote}
-                  onChange={(e) => setOtherCostNote(e.target.value)}
-                  placeholder="e.g. Van fare, loading labor, packaging..."
-                />
-              </FieldWrapper>
+                <FieldWrapper label="Other Cost Note" htmlFor="stk-other-note" className="sm:col-span-2">
+                  <Input
+                    id="stk-other-note"
+                    value={otherCostNote}
+                    onChange={(e) => setOtherCostNote(e.target.value)}
+                    placeholder="e.g. Van fare, loading labor, packaging..."
+                  />
+                </FieldWrapper>
+              </div>
 
-              <FieldWrapper label="Receive Notes" htmlFor="stk-notes" className="sm:col-span-3">
+              {/* Row 4: Receive Notes */}
+              <FieldWrapper label="Receive Notes" htmlFor="stk-notes">
                 <Textarea
                   id="stk-notes"
                   rows={2}
