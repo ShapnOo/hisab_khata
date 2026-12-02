@@ -167,6 +167,10 @@ export interface UnpaidPurchaseSummary {
   id: string;
   purchaseNo: string;
   supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
   purchaseDate: string;
   totalAmount: string;
   otherCostAmount?: string;
@@ -190,6 +194,10 @@ export interface PurchaseListItem {
   supplierName: string;
   supplierCompany: string | null;
   supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
   purchaseDate: string;
   totalAmount: string;
   otherCostAmount?: string;
@@ -220,6 +228,10 @@ export interface PurchaseDetail {
   supplierPhone: string | null;
   supplierCompany: string | null;
   supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
   purchaseDate: string;
   totalAmount: string;
   otherCostAmount?: string;
@@ -585,6 +597,7 @@ export interface ProfitVarianceReportResponse {
 
 export interface BusinessReportsResponse {
   totalPurchaseOtherCost: string;
+  totalOperatingExpenses: string;
   productProfitRows: Array<{
     productId: string;
     productName: string;
@@ -714,3 +727,95 @@ export type CustomerStatementReportResponse =
         balanceAfter: string;
       }>;
     };
+
+export type SupplierStatementReportResponse =
+  | {
+      mode: "summary";
+      supplierSummaries: Array<{
+        supplierId: string;
+        name: string;
+        phone: string | null;
+        companyName: string | null;
+        currentPayable: string;
+        periodBilled: string;
+        periodPaid: string;
+        receiveCount: number;
+        paymentCount: number;
+      }>;
+    }
+  | {
+      mode: "detail";
+      supplier: {
+        id: string;
+        name: string;
+        phone: string | null;
+        companyName: string | null;
+        address: string | null;
+        currentPayable: string;
+      };
+      summary: {
+        openingPayable: string;
+        totalBilled: string;
+        totalPaid: string;
+        closingPayable: string;
+        currentPayable: string;
+        receiveCount: number;
+        paymentCount: number;
+      };
+      dailyRows: Array<{
+        date: string;
+        receiveCount: number;
+        paymentCount: number;
+        billedAmount: string;
+        paidAmount: string;
+        netChange: string;
+        closingPayable: string;
+      }>;
+      transactions: Array<{
+        id: string;
+        type: "PURCHASE" | "PAYMENT";
+        date: string;
+        referenceNo: string;
+        modeOrMethod: string;
+        billedAmount: string;
+        paidAmount: string;
+        status: string;
+        balanceAfter: string;
+      }>;
+    };
+
+export interface ExpenseRecord {
+  id: string;
+  expenseNo: string;
+  expenseDate: string;
+  category: string;
+  title: string;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  referenceNo: string | null;
+  notes: string | null;
+  status: "COMPLETED" | "VOIDED";
+  voidReason: string | null;
+  voidedAt: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface GlobalSearchItem {
+  id: string;
+  category:
+    | "Product"
+    | "Customer"
+    | "Supplier"
+    | "Sale Invoice"
+    | "Purchase"
+    | "Receipt"
+    | "Voucher"
+    | "Expense"
+    | "User";
+  title: string;
+  subtitle: string;
+  badge?: string;
+  href: string;
+}

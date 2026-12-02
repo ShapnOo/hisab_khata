@@ -62,6 +62,12 @@ export const SIDEBAR_NAV: NavItem[] = [
         description: "Supplier stock-in with challan & bill attachments",
       },
       {
+        label: "New Stock-In Receive",
+        href: "/purchases/new",
+        permission: "purchases:create",
+        description: "Record new supplier purchase & add stock",
+      },
+      {
         label: "Suppliers & Payables",
         href: "/suppliers",
         permission: "suppliers:read",
@@ -90,6 +96,12 @@ export const SIDEBAR_NAV: NavItem[] = [
         href: "/payments",
         permission: "payments:read",
         description: "Supplier payment vouchers & customer Baki collections",
+      },
+      {
+        label: "Operating Expenses",
+        href: "/expenses",
+        permission: "expenses:read",
+        description: "Daily shop rent, salary, utilities & cash-out expenses",
       },
     ],
   },

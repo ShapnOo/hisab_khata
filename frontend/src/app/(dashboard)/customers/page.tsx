@@ -26,7 +26,9 @@ export default function CustomersPage() {
   const { hasPermission } = useAuth();
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("search") ?? "" : "",
+  );
   const [customerType, setCustomerType] = useState<CustomerType | "">("");
   const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [withDueOnly, setWithDueOnly] = useState(false);

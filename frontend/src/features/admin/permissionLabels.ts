@@ -123,6 +123,18 @@ export const PERMISSION_LABELS: Record<string, { title: string; summary: string 
     title: "Edit User Accounts",
     summary: "Update user roles, profiles, and activate/deactivate access",
   },
+  "expenses:read": {
+    title: "View Operating Expenses",
+    summary: "View recorded daily shop rent, salary, utilities & other expenses",
+  },
+  "expenses:write": {
+    title: "Record Operating Expenses",
+    summary: "Log new operating expenses that feed into Net Profit",
+  },
+  "expenses:void": {
+    title: "Void Operating Expenses",
+    summary: "Void mistaken expense entries with an audit reason",
+  },
 };
 
 export const MODULE_DISPLAY_NAMES: Record<string, string> = {
@@ -133,6 +145,7 @@ export const MODULE_DISPLAY_NAMES: Record<string, string> = {
   customers: "Customers & Baki",
   suppliers: "Suppliers & Payables",
   payments: "Payments & Receipts",
+  expenses: "Operating Expenses",
   reports: "Reports & Analytics",
   users: "User Management",
   roles: "Roles & Access Control",

@@ -56,6 +56,18 @@ export const createPurchaseSchema = z
     supplierId: z.string().uuid("Valid supplier is required"),
     purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format"),
     supplierInvoiceNo: z.string().trim().max(100).optional().nullable(),
+    challanNo: z.string().trim().max(100).optional().nullable(),
+    challanDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
+      .optional()
+      .nullable(),
+    gatepassNo: z.string().trim().max(100).optional().nullable(),
+    gatepassDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
+      .optional()
+      .nullable(),
     otherCostAmount: z.coerce
       .number()
       .finite()

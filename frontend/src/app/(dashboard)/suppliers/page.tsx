@@ -28,7 +28,9 @@ export default function SuppliersPage() {
   const { hasPermission } = useAuth();
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("search") ?? "" : "",
+  );
   const [isActiveFilter, setIsActiveFilter] = useState<"" | "true" | "false">("");
   const [withPayableOnly, setWithPayableOnly] = useState(false);
 

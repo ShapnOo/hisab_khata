@@ -6,8 +6,14 @@ import { asyncHandler } from "../../common/http/asyncHandler.js";
 import { authenticateMiddleware } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
-import { listStockMovementsHandler } from "./stockMovements.controller.js";
-import { listStockMovementsQuerySchema } from "./stockMovements.schema.js";
+import {
+  adjustStockHandler,
+  listStockMovementsHandler,
+} from "./stockMovements.controller.js";
+import {
+  adjustStockSchema,
+  listStockMovementsQuerySchema,
+} from "./stockMovements.schema.js";
 
 export const stockMovementsRouter = Router();
 
@@ -32,4 +38,24 @@ stockMovementsRouter.get(
   authorize(PERMISSIONS.INVENTORY_READ),
   validateRequest({ query: listStockMovementsQuerySchema }),
   asyncHandler(listStockMovementsHandler),
+);
+
+openApiRegistry.registerPath({
+  method: "post",
+  path: "/api/v1/stock-movements/adjust",
+  tags: ["Inventory"],
+  summary: "Add opening stock or record manual stock adjustment (damage, wastage, correction)",
+  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
+  request: {
+    body: { required: true, content: { "application/json": { schema: adjustStockSchema } } },
+  },
+  responses: { 201: { description: "Stock adjusted" } },
+});
+
+stockMovementsRouter.post(
+  "/adjust",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.PRODUCTS_UPDATE),
+  validateRequest({ body: adjustStockSchema }),
+  asyncHandler(adjustStockHandler),
 );

@@ -82,6 +82,10 @@ export interface CreatePurchasePayload {
   supplierId: string;
   purchaseDate: string;
   supplierInvoiceNo?: string | null;
+  challanNo?: string | null;
+  challanDate?: string | null;
+  gatepassNo?: string | null;
+  gatepassDate?: string | null;
   otherCostAmount?: number;
   otherCostNote?: string | null;
   paidAmount: number;

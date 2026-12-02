@@ -1,12 +1,19 @@
 import type { Request, Response } from "express";
 import { PERMISSIONS } from "../../common/constants/permissions.js";
 import { sendSuccess } from "../../common/http/apiResponse.js";
-import type { CustomerStatementQuery, ProfitVarianceQuery } from "./reports.schema.js";
+import type {
+  CustomerStatementQuery,
+  GlobalSearchQuery,
+  ProfitVarianceQuery,
+  SupplierStatementQuery,
+} from "./reports.schema.js";
 import {
   getBusinessReports,
   getCustomerStatementReport,
   getDashboardSummary,
   getProfitAndVarianceReport,
+  getSupplierStatementReport,
+  globalDeepSearch,
 } from "./reports.service.js";
 
 export async function dashboardSummaryHandler(req: Request, res: Response): Promise<void> {
@@ -34,4 +41,17 @@ export async function customerStatementReportHandler(req: Request, res: Response
   const query = req.query as unknown as CustomerStatementQuery;
   const report = await getCustomerStatementReport(query);
   sendSuccess(res, report);
+}
+
+export async function supplierStatementReportHandler(req: Request, res: Response): Promise<void> {
+  const query = req.query as unknown as SupplierStatementQuery;
+  const report = await getSupplierStatementReport(query);
+  sendSuccess(res, report);
+}
+
+export async function globalSearchHandler(req: Request, res: Response): Promise<void> {
+  const query = req.query as unknown as GlobalSearchQuery;
+  const permissions = req.auth?.permissions ?? new Set<string>();
+  const results = await globalDeepSearch(query.q, query.limit ?? 5, permissions);
+  sendSuccess(res, results);
 }

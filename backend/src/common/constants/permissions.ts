@@ -38,10 +38,13 @@ export const PERMISSIONS = {
   SALES_VOID: "sales:void",
   SALES_OVERRIDE_CREDIT_LIMIT: "sales:override_credit_limit",
 
-  // Hisab Khata Payments
+  // Hisab Khata Payments & Expenses
   PAYMENTS_READ: "payments:read",
   PAYMENTS_COLLECT: "payments:collect",
   PAYMENTS_PAY_SUPPLIER: "payments:pay_supplier",
+  EXPENSES_READ: "expenses:read",
+  EXPENSES_WRITE: "expenses:write",
+  EXPENSES_VOID: "expenses:void",
 
   // Reports & Security Audit
   REPORTS_DASHBOARD: "reports:dashboard",
@@ -100,6 +103,9 @@ export const ALL_PERMISSIONS: Array<{
   { key: PERMISSIONS.PAYMENTS_READ, module: "payments", description: "View Baki collections and supplier payments" },
   { key: PERMISSIONS.PAYMENTS_COLLECT, module: "payments", description: "Collect customer Baki payments" },
   { key: PERMISSIONS.PAYMENTS_PAY_SUPPLIER, module: "payments", description: "Disburse supplier due payments" },
+  { key: PERMISSIONS.EXPENSES_READ, module: "expenses", description: "View operating expenses" },
+  { key: PERMISSIONS.EXPENSES_WRITE, module: "expenses", description: "Record operating expenses" },
+  { key: PERMISSIONS.EXPENSES_VOID, module: "expenses", description: "Void recorded operating expenses" },
 
   { key: PERMISSIONS.REPORTS_DASHBOARD, module: "reports", description: "Access dashboard metrics" },
   { key: PERMISSIONS.REPORTS_VIEW_PROFIT, module: "reports", description: "View gross profit and margin analytics" },
@@ -138,6 +144,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionKey[]> = {
     PERMISSIONS.PAYMENTS_READ,
     PERMISSIONS.PAYMENTS_COLLECT,
     PERMISSIONS.PAYMENTS_PAY_SUPPLIER,
+    PERMISSIONS.EXPENSES_READ,
+    PERMISSIONS.EXPENSES_WRITE,
+    PERMISSIONS.EXPENSES_VOID,
     PERMISSIONS.REPORTS_DASHBOARD,
     PERMISSIONS.REPORTS_VIEW_PROFIT,
     PERMISSIONS.REPORTS_STAFF_COLLECTIONS,

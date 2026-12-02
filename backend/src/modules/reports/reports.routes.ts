@@ -10,9 +10,16 @@ import {
   businessReportsHandler,
   customerStatementReportHandler,
   dashboardSummaryHandler,
+  globalSearchHandler,
   profitVarianceReportHandler,
+  supplierStatementReportHandler,
 } from "./reports.controller.js";
-import { customerStatementQuerySchema, profitVarianceQuerySchema } from "./reports.schema.js";
+import {
+  customerStatementQuerySchema,
+  globalSearchQuerySchema,
+  profitVarianceQuerySchema,
+  supplierStatementQuerySchema,
+} from "./reports.schema.js";
 
 export const reportsRouter = Router();
 
@@ -79,4 +86,39 @@ reportsRouter.get(
   authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
   validateRequest({ query: customerStatementQuerySchema }),
   asyncHandler(customerStatementReportHandler),
+);
+
+openApiRegistry.registerPath({
+  method: "get",
+  path: "/api/v1/reports/supplier-statement",
+  tags: ["Reports & Analytics"],
+  summary: "Supplier-wise date-by-date receive, voucher payment & payable statement report",
+  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
+  request: { query: supplierStatementQuerySchema },
+  responses: { 200: { description: "Supplier-wise payment & payable statement" } },
+});
+
+reportsRouter.get(
+  "/supplier-statement",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
+  validateRequest({ query: supplierStatementQuerySchema }),
+  asyncHandler(supplierStatementReportHandler),
+);
+
+openApiRegistry.registerPath({
+  method: "get",
+  path: "/api/v1/reports/global-search",
+  tags: ["Reports & Analytics"],
+  summary: "RBAC-filtered global deep search across products, customers, suppliers, sales, purchases, payments, expenses & users",
+  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
+  request: { query: globalSearchQuerySchema },
+  responses: { 200: { description: "Categorized global search results" } },
+});
+
+reportsRouter.get(
+  "/global-search",
+  authenticateMiddleware,
+  validateRequest({ query: globalSearchQuerySchema }),
+  asyncHandler(globalSearchHandler),
 );

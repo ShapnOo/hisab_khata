@@ -28,7 +28,9 @@ export default function SalesPage() {
   const canCreate = hasPermission("sales:create");
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("search") ?? "" : "",
+  );
   const debouncedSearch = useDebouncedValue(search, 250);
   const [customerId, setCustomerId] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");

@@ -3,10 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   CornerDownLeft,
   KeyRound,
+  Loader2,
   LogOut,
   Menu,
   Moon,
@@ -18,6 +20,8 @@ import {
   User,
 } from "lucide-react";
 import { useAuth, useTheme } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { reportsService } from "@/services";
 import { getSearchableMenus } from "./navigation";
 
 interface AppTopbarProps {
@@ -63,16 +67,53 @@ export function AppTopbar({
     [hasPermission],
   );
 
-  const filteredResults = useMemo(() => {
+  const filteredMenus = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return allMenus.slice(0, 7);
     return allMenus.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.parent.toLowerCase().includes(q) ||
+        item.href.toLowerCase().includes(q) ||
         (item.description && item.description.toLowerCase().includes(q)),
     );
   }, [allMenus, searchQuery]);
+
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 220);
+
+  const deepSearchQuery = useQuery({
+    queryKey: ["global-deep-search", debouncedSearch],
+    queryFn: () => reportsService.globalSearch(debouncedSearch, 4),
+    enabled: isSearchOpen && debouncedSearch.length >= 2,
+    staleTime: 15_000,
+  });
+
+  const deepResults = useMemo(
+    () => (debouncedSearch.length >= 2 ? deepSearchQuery.data ?? [] : []),
+    [debouncedSearch.length, deepSearchQuery.data],
+  );
+
+  const combinedResults = useMemo(
+    () => [
+      ...filteredMenus.map((m) => ({
+        key: `menu:${m.href}:${m.label}`,
+        title: m.label,
+        subtitle: m.description ?? m.href,
+        badge: m.parent,
+        href: m.href,
+        kind: "menu" as const,
+      })),
+      ...deepResults.map((d) => ({
+        key: `deep:${d.category}:${d.id}`,
+        title: d.title,
+        subtitle: d.subtitle,
+        badge: d.badge ? `${d.category} · ${d.badge}` : d.category,
+        href: d.href,
+        kind: "deep" as const,
+      })),
+    ],
+    [filteredMenus, deepResults],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -107,17 +148,17 @@ export function AppTopbar({
   }, []);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!isSearchOpen || filteredResults.length === 0) return;
+    if (!isSearchOpen || combinedResults.length === 0) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setFocusedIndex((prev) => (prev + 1) % filteredResults.length);
+      setFocusedIndex((prev) => (prev + 1) % combinedResults.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setFocusedIndex((prev) => (prev - 1 + filteredResults.length) % filteredResults.length);
+      setFocusedIndex((prev) => (prev - 1 + combinedResults.length) % combinedResults.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const target = filteredResults[focusedIndex];
+      const target = combinedResults[focusedIndex];
       if (target) {
         setIsSearchOpen(false);
         setSearchQuery("");
@@ -188,8 +229,8 @@ export function AppTopbar({
                 setIsSearchOpen(true);
               }}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search menus (Users, Audit Logs, Products...)"
-              aria-label="Global menu search"
+              placeholder="Search pages, products, customers, INV/RCP/EXP..."
+              aria-label="Global menu and record search"
               className="w-72 focus:w-88 pl-10 pr-14 h-9.5 rounded-full bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60 focus:border-primary/80 focus:bg-card focus:ring-4 focus:ring-primary/10 outline-none text-xs transition-all duration-300 font-bold"
             />
             <kbd className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9px] font-black px-2 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 shadow-2xs select-none pointer-events-none">
@@ -198,11 +239,12 @@ export function AppTopbar({
           </div>
 
           {isSearchOpen && (
-            <div className="absolute right-0 top-11.5 w-[390px] bg-card/95 backdrop-blur-xl border border-border rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.14)] overflow-hidden z-50">
+            <div className="absolute right-0 top-11.5 w-[420px] bg-card/95 backdrop-blur-xl border border-border rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.14)] overflow-hidden z-50">
               <div className="px-4 py-2.5 bg-muted/40 border-b border-border/60 flex items-center justify-between text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                <span>
+                <span className="flex items-center gap-1.5">
+                  {deepSearchQuery.isFetching && <Loader2 className="size-3 animate-spin" />}
                   {searchQuery
-                    ? `Matching Menus (${filteredResults.length})`
+                    ? `Search Results (${combinedResults.length})`
                     : "Quick Access Menus"}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-muted text-[8.5px] font-bold lowercase tracking-normal">
@@ -210,12 +252,12 @@ export function AppTopbar({
                 </span>
               </div>
 
-              <div className="max-h-72 overflow-y-auto p-2 space-y-1">
-                {filteredResults.map((item, idx) => {
+              <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+                {combinedResults.map((item, idx) => {
                   const isFocused = idx === focusedIndex;
                   return (
                     <Link
-                      key={item.href + item.label}
+                      key={item.key}
                       href={item.href}
                       onClick={() => {
                         setIsSearchOpen(false);
@@ -228,22 +270,28 @@ export function AppTopbar({
                       }`}
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-black tracking-tight leading-none">
-                            {item.label}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-black tracking-tight leading-none truncate">
+                            {item.title}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-muted text-muted-foreground">
-                            {item.parent}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider ${
+                              item.kind === "deep"
+                                ? "bg-primary/10 text-primary"
+                                : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {item.badge}
                           </span>
                         </div>
-                        {item.description && (
-                          <div className="text-[9.5px] text-muted-foreground mt-1 font-medium leading-tight">
-                            {item.description}
+                        {item.subtitle && (
+                          <div className="text-[9.5px] text-muted-foreground mt-1 font-medium leading-tight truncate">
+                            {item.subtitle}
                           </div>
                         )}
                       </div>
                       {isFocused && (
-                        <div className="flex items-center gap-1 text-[8px] font-black px-2 py-1 rounded-md bg-primary text-primary-foreground shadow-xs">
+                        <div className="flex items-center gap-1 text-[8px] font-black px-2 py-1 rounded-md bg-primary text-primary-foreground shadow-xs shrink-0">
                           <span>Enter</span>
                           <CornerDownLeft className="size-2.5" />
                         </div>
@@ -252,9 +300,9 @@ export function AppTopbar({
                   );
                 })}
 
-                {filteredResults.length === 0 && (
+                {combinedResults.length === 0 && !deepSearchQuery.isFetching && (
                   <div className="px-4 py-6 text-center text-muted-foreground font-semibold text-xs">
-                    No matching menus found.
+                    No matching menus or records found.
                   </div>
                 )}
               </div>

@@ -13,3 +13,17 @@ export const listStockMovementsQuerySchema = paginationQuerySchema
   .strict();
 
 export type ListStockMovementsQuery = z.infer<typeof listStockMovementsQuerySchema>;
+
+export const adjustStockSchema = z
+  .object({
+    productId: z.string().uuid(),
+    adjustmentKind: z.enum(["OPENING_STOCK", "STOCK_IN", "DAMAGE_OUT", "CORRECTION"]),
+    qtyDelta: z.coerce
+      .number()
+      .refine((n) => Number.isFinite(n) && n !== 0, "Quantity change cannot be zero"),
+    unitCost: z.coerce.number().min(0, "Unit cost cannot be negative").optional(),
+    notes: z.string().trim().min(2, "Reason or note is required").max(500),
+  })
+  .strict();
+
+export type AdjustStockInput = z.infer<typeof adjustStockSchema>;

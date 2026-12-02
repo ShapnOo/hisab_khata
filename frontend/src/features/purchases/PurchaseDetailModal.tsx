@@ -163,6 +163,22 @@ export function PurchaseDetailModal({
                 { label: "DATE", value: detail.purchaseDate },
                 { label: "RECEIVE #", value: detail.purchaseNo },
                 { label: "SUPPLIER BILL", value: detail.supplierInvoiceNo || "—" },
+                ...(detail.challanNo || detail.challanDate
+                  ? [
+                      {
+                        label: "CHALLAN",
+                        value: [detail.challanNo, detail.challanDate].filter(Boolean).join(" · "),
+                      },
+                    ]
+                  : []),
+                ...(detail.gatepassNo || detail.gatepassDate
+                  ? [
+                      {
+                        label: "GATEPASS",
+                        value: [detail.gatepassNo, detail.gatepassDate].filter(Boolean).join(" · "),
+                      },
+                    ]
+                  : []),
                 {
                   label: "STATUS",
                   value: detail.status === "VOIDED" ? "VOIDED" : detail.paymentStatus,

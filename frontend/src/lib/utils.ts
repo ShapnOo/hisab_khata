@@ -60,3 +60,8 @@ export function printDocument(title?: string): void {
   // Fallback in case browser does not fire afterprint synchronously/reliably
   window.setTimeout(restore, 1000);
 }
+
+export function getUrlSearchParam(key = "search"): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get(key) ?? "";
+}

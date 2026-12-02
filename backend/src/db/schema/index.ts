@@ -9,3 +9,4 @@ export * from "./customers.js";
 export * from "./sales.js";
 export * from "./payments.js";
 export * from "./stockMovements.js";
+export * from "./expenses.js";

@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, gt, gte, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "../../config/database.js";
+import { PERMISSIONS } from "../../common/constants/permissions.js";
 import { NotFoundError } from "../../common/errors/AppError.js";
 import { dec, toMoneyString } from "../../common/utils/decimal.js";
 import {
   customerPayments,
   customers,
+  expenses,
   products,
   purchases,
   saleItems,
@@ -13,7 +15,11 @@ import {
   suppliers,
   users,
 } from "../../db/schema/index.js";
-import type { CustomerStatementQuery, ProfitVarianceQuery } from "./reports.schema.js";
+import type {
+  CustomerStatementQuery,
+  ProfitVarianceQuery,
+  SupplierStatementQuery,
+} from "./reports.schema.js";
 
 function getBdTodayRange(): { bdDate: string; start: Date; end: Date } {
   const bdDate = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -493,6 +499,14 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
     purchaseConditions.push(lte(purchases.purchaseDate, query.to));
   }
 
+  const expenseConditions = [eq(expenses.status, "COMPLETED")];
+  if (query.from) {
+    expenseConditions.push(gte(expenses.expenseDate, query.from));
+  }
+  if (query.to) {
+    expenseConditions.push(lte(expenses.expenseDate, query.to));
+  }
+
   const [
     productProfitRaw,
     billWiseRaw,
@@ -501,6 +515,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
     customerDueRows,
     supplierPayableRows,
     stockRows,
+    operatingExpensesTotals,
   ] = await Promise.all([
     // 1. Product-wise P&L
     db
@@ -625,6 +640,14 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
       .from(products)
       .where(and(isNull(products.deletedAt), eq(products.isActive, true)))
       .orderBy(asc(products.name)),
+
+    // 7. Operating Expenses total
+    db
+      .select({
+        totalOperatingExpenses: sql<string>`COALESCE(SUM(${expenses.amount}), 0)::numeric(14,2)::text`,
+      })
+      .from(expenses)
+      .where(and(...expenseConditions)),
   ]);
 
   const productProfitRows = productProfitRaw.map((r) => {
@@ -695,6 +718,9 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
   const totalPurchaseOtherCost = toMoneyString(
     dec(purchaseOtherCostTotals[0]?.totalOtherCost ?? 0),
   );
+  const totalOperatingExpenses = toMoneyString(
+    dec(operatingExpensesTotals[0]?.totalOperatingExpenses ?? 0),
+  );
   const purchaseRowsWithLanded = purchaseRows.map((p) => {
     const otherDec = dec(p.otherCostAmount);
     return {
@@ -705,6 +731,7 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
 
   return {
     totalPurchaseOtherCost,
+    totalOperatingExpenses,
     productProfitRows,
     billWiseProfitRows,
     purchaseRows: purchaseRowsWithLanded,
@@ -1002,4 +1029,559 @@ export async function getCustomerStatementReport(query: CustomerStatementQuery) 
     dailyRows,
     transactions,
   };
+}
+
+export async function getSupplierStatementReport(query: SupplierStatementQuery) {
+  const fromDate = query.from ? new Date(`${query.from}T00:00:00.000+06:00`) : null;
+  const toDate = query.to ? new Date(`${query.to}T23:59:59.999+06:00`) : null;
+
+  if (!query.supplierId) {
+    const purConds = [eq(purchases.status, "COMPLETED")];
+    if (query.from) purConds.push(gte(purchases.purchaseDate, query.from));
+    if (query.to) purConds.push(lte(purchases.purchaseDate, query.to));
+
+    const payConds = [eq(supplierPayments.status, "COMPLETED")];
+    if (fromDate) payConds.push(gte(supplierPayments.paidAt, fromDate));
+    if (toDate) payConds.push(lte(supplierPayments.paidAt, toDate));
+
+    const [supplierList, purchasesAgg, paymentsAgg] = await Promise.all([
+      db
+        .select({
+          id: suppliers.id,
+          name: suppliers.name,
+          phone: suppliers.phone,
+          companyName: suppliers.companyName,
+          currentPayable: suppliers.currentPayable,
+        })
+        .from(suppliers)
+        .orderBy(desc(suppliers.currentPayable), asc(suppliers.name)),
+      db
+        .select({
+          supplierId: purchases.supplierId,
+          billed: sql<string>`COALESCE(SUM(${purchases.totalAmount}), 0)::numeric(14,2)::text`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(purchases)
+        .where(and(...purConds))
+        .groupBy(purchases.supplierId),
+      db
+        .select({
+          supplierId: supplierPayments.supplierId,
+          paid: sql<string>`COALESCE(SUM(${supplierPayments.amount}), 0)::numeric(14,2)::text`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(supplierPayments)
+        .where(and(...payConds))
+        .groupBy(supplierPayments.supplierId),
+    ]);
+
+    const purMap = new Map(purchasesAgg.map((r) => [r.supplierId, r]));
+    const payMap = new Map(paymentsAgg.map((r) => [r.supplierId, r]));
+
+    const supplierSummaries = supplierList.map((s) => {
+      const p = purMap.get(s.id);
+      const pm = payMap.get(s.id);
+      return {
+        supplierId: s.id,
+        name: s.name,
+        phone: s.phone,
+        companyName: s.companyName,
+        currentPayable: s.currentPayable,
+        periodBilled: p?.billed ?? "0.00",
+        periodPaid: pm?.paid ?? "0.00",
+        receiveCount: p?.count ?? 0,
+        paymentCount: pm?.count ?? 0,
+      };
+    });
+
+    return {
+      mode: "summary" as const,
+      supplierSummaries,
+    };
+  }
+
+  const supplierRows = await db
+    .select({
+      id: suppliers.id,
+      name: suppliers.name,
+      phone: suppliers.phone,
+      companyName: suppliers.companyName,
+      address: suppliers.address,
+      currentPayable: suppliers.currentPayable,
+    })
+    .from(suppliers)
+    .where(eq(suppliers.id, query.supplierId))
+    .limit(1);
+
+  const supplier = supplierRows[0];
+  if (!supplier) {
+    throw new NotFoundError("Supplier not found", "SUPPLIER_NOT_FOUND");
+  }
+
+  const purConds = [eq(purchases.supplierId, query.supplierId), eq(purchases.status, "COMPLETED")];
+  if (query.from) purConds.push(gte(purchases.purchaseDate, query.from));
+  if (query.to) purConds.push(lte(purchases.purchaseDate, query.to));
+
+  const payConds = [
+    eq(supplierPayments.supplierId, query.supplierId),
+    eq(supplierPayments.status, "COMPLETED"),
+  ];
+  if (fromDate) payConds.push(gte(supplierPayments.paidAt, fromDate));
+  if (toDate) payConds.push(lte(supplierPayments.paidAt, toDate));
+
+  const [purchaseRows, paymentRows, afterToPurRes, afterToPayRes] = await Promise.all([
+    db
+      .select({
+        id: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        supplierInvoiceNo: purchases.supplierInvoiceNo,
+        purchaseDate: purchases.purchaseDate,
+        totalAmount: purchases.totalAmount,
+        paidAmount: purchases.paidAmount,
+        dueAmount: purchases.dueAmount,
+        paymentStatus: purchases.paymentStatus,
+        createdAt: purchases.createdAt,
+      })
+      .from(purchases)
+      .where(and(...purConds))
+      .orderBy(asc(purchases.purchaseDate), asc(purchases.createdAt)),
+    db
+      .select({
+        id: supplierPayments.id,
+        voucherNo: supplierPayments.voucherNo,
+        amount: supplierPayments.amount,
+        paymentMethod: supplierPayments.paymentMethod,
+        referenceNo: supplierPayments.referenceNo,
+        paidByName: users.name,
+        paidAt: supplierPayments.paidAt,
+      })
+      .from(supplierPayments)
+      .innerJoin(users, eq(supplierPayments.paidBy, users.id))
+      .where(and(...payConds))
+      .orderBy(asc(supplierPayments.paidAt)),
+    query.to
+      ? db
+          .select({
+            total: sql<string>`COALESCE(SUM(${purchases.totalAmount}), 0)::numeric(14,2)::text`,
+          })
+          .from(purchases)
+          .where(
+            and(
+              eq(purchases.supplierId, query.supplierId),
+              eq(purchases.status, "COMPLETED"),
+              gt(purchases.purchaseDate, query.to),
+            ),
+          )
+      : Promise.resolve([{ total: "0.00" }]),
+    toDate
+      ? db
+          .select({
+            total: sql<string>`COALESCE(SUM(${supplierPayments.amount}), 0)::numeric(14,2)::text`,
+          })
+          .from(supplierPayments)
+          .where(
+            and(
+              eq(supplierPayments.supplierId, query.supplierId),
+              eq(supplierPayments.status, "COMPLETED"),
+              gt(supplierPayments.paidAt, toDate),
+            ),
+          )
+      : Promise.resolve([{ total: "0.00" }]),
+  ]);
+
+  const totalBilledDec = purchaseRows.reduce((acc, p) => acc.plus(dec(p.totalAmount)), dec(0));
+  const totalPaidDec = paymentRows.reduce((acc, p) => acc.plus(dec(p.amount)), dec(0));
+  const billedAfterToDec = dec(afterToPurRes[0]?.total ?? 0);
+  const paidAfterToDec = dec(afterToPayRes[0]?.total ?? 0);
+
+  const closingPayableDec = dec(supplier.currentPayable).minus(
+    billedAfterToDec.minus(paidAfterToDec),
+  );
+  const openingPayableDec = closingPayableDec.minus(totalBilledDec.minus(totalPaidDec));
+
+  const dayMap = new Map<
+    string,
+    {
+      date: string;
+      receiveCount: number;
+      paymentCount: number;
+      billedDec: ReturnType<typeof dec>;
+      paidDec: ReturnType<typeof dec>;
+    }
+  >();
+
+  const ensureDay = (date: string) => {
+    let entry = dayMap.get(date);
+    if (!entry) {
+      entry = {
+        date,
+        receiveCount: 0,
+        paymentCount: 0,
+        billedDec: dec(0),
+        paidDec: dec(0),
+      };
+      dayMap.set(date, entry);
+    }
+    return entry;
+  };
+
+  for (const p of purchaseRows) {
+    const entry = ensureDay(p.purchaseDate);
+    entry.receiveCount += 1;
+    entry.billedDec = entry.billedDec.plus(dec(p.totalAmount));
+  }
+
+  for (const pm of paymentRows) {
+    const d = toBdDateString(new Date(pm.paidAt));
+    const entry = ensureDay(d);
+    entry.paymentCount += 1;
+    entry.paidDec = entry.paidDec.plus(dec(pm.amount));
+  }
+
+  let runningDayPayable = openingPayableDec;
+  const dailyRows = Array.from(dayMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((entry) => {
+      const netDec = entry.billedDec.minus(entry.paidDec);
+      runningDayPayable = runningDayPayable.plus(netDec);
+      return {
+        date: entry.date,
+        receiveCount: entry.receiveCount,
+        paymentCount: entry.paymentCount,
+        billedAmount: toMoneyString(entry.billedDec),
+        paidAmount: toMoneyString(entry.paidDec),
+        netChange: toMoneyString(netDec),
+        closingPayable: toMoneyString(runningDayPayable),
+      };
+    });
+
+  const rawTx = [
+    ...purchaseRows.map((p) => ({
+      id: p.id,
+      type: "PURCHASE" as const,
+      date: p.createdAt,
+      referenceNo: p.purchaseNo,
+      modeOrMethod: p.supplierInvoiceNo ? `Bill: ${p.supplierInvoiceNo}` : "Stock-In Receive",
+      billedAmount: p.totalAmount,
+      paidAmount: "0.00",
+      status: p.paymentStatus,
+    })),
+    ...paymentRows.map((pm) => ({
+      id: pm.id,
+      type: "PAYMENT" as const,
+      date: pm.paidAt,
+      referenceNo: pm.voucherNo,
+      modeOrMethod: pm.paymentMethod + (pm.referenceNo ? ` · ${pm.referenceNo}` : ""),
+      billedAmount: "0.00",
+      paidAmount: pm.amount,
+      status: pm.paidByName,
+    })),
+  ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  let runningTxPayable = openingPayableDec;
+  const transactions = rawTx.map((tx) => {
+    runningTxPayable = runningTxPayable.plus(dec(tx.billedAmount)).minus(dec(tx.paidAmount));
+    return {
+      ...tx,
+      balanceAfter: toMoneyString(runningTxPayable),
+    };
+  });
+
+  return {
+    mode: "detail" as const,
+    supplier,
+    summary: {
+      openingPayable: toMoneyString(openingPayableDec),
+      totalBilled: toMoneyString(totalBilledDec),
+      totalPaid: toMoneyString(totalPaidDec),
+      closingPayable: toMoneyString(closingPayableDec),
+      currentPayable: supplier.currentPayable,
+      receiveCount: purchaseRows.length,
+      paymentCount: paymentRows.length,
+    },
+    dailyRows,
+    transactions,
+  };
+}
+
+export interface GlobalSearchItem {
+  id: string;
+  category:
+    | "Product"
+    | "Customer"
+    | "Supplier"
+    | "Sale Invoice"
+    | "Purchase"
+    | "Receipt"
+    | "Voucher"
+    | "Expense"
+    | "User";
+  title: string;
+  subtitle: string;
+  badge?: string;
+  href: string;
+}
+
+export async function globalDeepSearch(
+  rawQuery: string,
+  limitPerGroup: number,
+  permissions: Set<string>,
+): Promise<{ items: GlobalSearchItem[] }> {
+  const q = `%${rawQuery.trim()}%`;
+  const lim = Math.min(Math.max(limitPerGroup, 1), 8);
+
+  const [
+    productRows,
+    customerRows,
+    supplierRows,
+    saleRows,
+    purchaseRows,
+    receiptRows,
+    voucherRows,
+    expenseRows,
+    userRows,
+  ] = await Promise.all([
+    permissions.has(PERMISSIONS.PRODUCTS_READ)
+      ? db
+          .select({
+            id: products.id,
+            name: products.name,
+            sku: products.sku,
+            currentStock: products.currentStock,
+            unitLabel: products.unitLabel,
+            suggestedSinglePrice: products.suggestedSinglePrice,
+          })
+          .from(products)
+          .where(
+            and(
+              isNull(products.deletedAt),
+              or(
+                ilike(products.name, q),
+                ilike(products.nameBn, q),
+                ilike(products.sku, q),
+                ilike(products.barcode, q),
+              ),
+            ),
+          )
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.CUSTOMERS_READ)
+      ? db
+          .select({
+            id: customers.id,
+            name: customers.name,
+            phone: customers.phone,
+            customerType: customers.customerType,
+            currentDue: customers.currentDue,
+          })
+          .from(customers)
+          .where(or(ilike(customers.name, q), ilike(customers.phone, q)))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.SUPPLIERS_READ)
+      ? db
+          .select({
+            id: suppliers.id,
+            name: suppliers.name,
+            phone: suppliers.phone,
+            companyName: suppliers.companyName,
+            currentPayable: suppliers.currentPayable,
+          })
+          .from(suppliers)
+          .where(
+            or(
+              ilike(suppliers.name, q),
+              ilike(suppliers.phone, q),
+              ilike(suppliers.companyName, q),
+            ),
+          )
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.SALES_READ)
+      ? db
+          .select({
+            id: sales.id,
+            invoiceNo: sales.invoiceNo,
+            customerName: customers.name,
+            totalAmount: sales.totalAmount,
+            paymentStatus: sales.paymentStatus,
+          })
+          .from(sales)
+          .innerJoin(customers, eq(sales.customerId, customers.id))
+          .where(or(ilike(sales.invoiceNo, q), ilike(customers.name, q)))
+          .orderBy(desc(sales.createdAt))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.PURCHASES_READ)
+      ? db
+          .select({
+            id: purchases.id,
+            purchaseNo: purchases.purchaseNo,
+            supplierInvoiceNo: purchases.supplierInvoiceNo,
+            supplierName: suppliers.name,
+            totalAmount: purchases.totalAmount,
+            purchaseDate: purchases.purchaseDate,
+          })
+          .from(purchases)
+          .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+          .where(
+            or(
+              ilike(purchases.purchaseNo, q),
+              ilike(purchases.supplierInvoiceNo, q),
+              ilike(purchases.challanNo, q),
+              ilike(purchases.gatepassNo, q),
+              ilike(suppliers.name, q),
+            ),
+          )
+          .orderBy(desc(purchases.purchaseDate))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.PAYMENTS_READ)
+      ? db
+          .select({
+            id: customerPayments.id,
+            receiptNo: customerPayments.receiptNo,
+            customerName: customers.name,
+            amount: customerPayments.amount,
+            paymentMethod: customerPayments.paymentMethod,
+          })
+          .from(customerPayments)
+          .innerJoin(customers, eq(customerPayments.customerId, customers.id))
+          .where(or(ilike(customerPayments.receiptNo, q), ilike(customers.name, q)))
+          .orderBy(desc(customerPayments.paidAt))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.PAYMENTS_READ)
+      ? db
+          .select({
+            id: supplierPayments.id,
+            voucherNo: supplierPayments.voucherNo,
+            supplierName: suppliers.name,
+            amount: supplierPayments.amount,
+            paymentMethod: supplierPayments.paymentMethod,
+          })
+          .from(supplierPayments)
+          .innerJoin(suppliers, eq(supplierPayments.supplierId, suppliers.id))
+          .where(or(ilike(supplierPayments.voucherNo, q), ilike(suppliers.name, q)))
+          .orderBy(desc(supplierPayments.paidAt))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.EXPENSES_READ)
+      ? db
+          .select({
+            id: expenses.id,
+            expenseNo: expenses.expenseNo,
+            title: expenses.title,
+            category: expenses.category,
+            amount: expenses.amount,
+            expenseDate: expenses.expenseDate,
+          })
+          .from(expenses)
+          .where(
+            or(
+              ilike(expenses.expenseNo, q),
+              ilike(expenses.title, q),
+              ilike(expenses.category, q),
+            ),
+          )
+          .orderBy(desc(expenses.expenseDate))
+          .limit(lim)
+      : Promise.resolve([]),
+
+    permissions.has(PERMISSIONS.USERS_READ)
+      ? db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+          })
+          .from(users)
+          .where(or(ilike(users.name, q), ilike(users.email, q)))
+          .limit(lim)
+      : Promise.resolve([]),
+  ]);
+
+  const items: GlobalSearchItem[] = [
+    ...productRows.map((p) => ({
+      id: p.id,
+      category: "Product" as const,
+      title: p.name,
+      subtitle: `${p.sku} · Stock: ${Number(p.currentStock)} ${p.unitLabel}`,
+      badge: `৳${Number(p.suggestedSinglePrice).toFixed(2)}`,
+      href: `/products?search=${encodeURIComponent(p.sku)}`,
+    })),
+    ...customerRows.map((c) => ({
+      id: c.id,
+      category: "Customer" as const,
+      title: c.name,
+      subtitle: `${c.phone ?? "No phone"} · ${c.customerType}`,
+      badge: Number(c.currentDue) > 0 ? `Due ৳${Number(c.currentDue).toFixed(2)}` : "Clear",
+      href: `/customers?search=${encodeURIComponent(c.name)}`,
+    })),
+    ...supplierRows.map((s) => ({
+      id: s.id,
+      category: "Supplier" as const,
+      title: s.name,
+      subtitle: [s.companyName, s.phone].filter(Boolean).join(" · ") || "Supplier",
+      badge:
+        Number(s.currentPayable) > 0 ? `Payable ৳${Number(s.currentPayable).toFixed(2)}` : "Clear",
+      href: `/suppliers?search=${encodeURIComponent(s.name)}`,
+    })),
+    ...saleRows.map((s) => ({
+      id: s.id,
+      category: "Sale Invoice" as const,
+      title: s.invoiceNo,
+      subtitle: `${s.customerName} · ${s.paymentStatus}`,
+      badge: `৳${Number(s.totalAmount).toFixed(2)}`,
+      href: `/sales?search=${encodeURIComponent(s.invoiceNo)}`,
+    })),
+    ...purchaseRows.map((p) => ({
+      id: p.id,
+      category: "Purchase" as const,
+      title: p.purchaseNo,
+      subtitle: `${p.supplierName} · ${p.purchaseDate}`,
+      badge: `৳${Number(p.totalAmount).toFixed(2)}`,
+      href: `/purchases?search=${encodeURIComponent(p.purchaseNo)}`,
+    })),
+    ...receiptRows.map((r) => ({
+      id: r.id,
+      category: "Receipt" as const,
+      title: r.receiptNo,
+      subtitle: `${r.customerName} · ${r.paymentMethod}`,
+      badge: `৳${Number(r.amount).toFixed(2)}`,
+      href: `/payments`,
+    })),
+    ...voucherRows.map((v) => ({
+      id: v.id,
+      category: "Voucher" as const,
+      title: v.voucherNo,
+      subtitle: `${v.supplierName} · ${v.paymentMethod}`,
+      badge: `৳${Number(v.amount).toFixed(2)}`,
+      href: `/payments`,
+    })),
+    ...expenseRows.map((e) => ({
+      id: e.id,
+      category: "Expense" as const,
+      title: `${e.expenseNo} · ${e.title}`,
+      subtitle: `${e.category} · ${e.expenseDate}`,
+      badge: `৳${Number(e.amount).toFixed(2)}`,
+      href: `/expenses?search=${encodeURIComponent(e.expenseNo)}`,
+    })),
+    ...userRows.map((u) => ({
+      id: u.id,
+      category: "User" as const,
+      title: u.name,
+      subtitle: u.email,
+      href: `/admin/users`,
+    })),
+  ];
+
+  return { items };
 }

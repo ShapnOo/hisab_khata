@@ -26,7 +26,9 @@ export default function PurchasesPage() {
   const { hasPermission } = useAuth();
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("search") ?? "" : "",
+  );
   const debouncedSearch = useDebouncedValue(search, 250);
   const [supplierId, setSupplierId] = useState("");
   const [supplierSearch, setSupplierSearch] = useState("");

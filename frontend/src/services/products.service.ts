@@ -183,4 +183,21 @@ export const stockMovementsService = {
     const qs = sp.toString();
     return apiRequest<StockMovementRecord[]>(`/api/v1/stock-movements${qs ? `?${qs}` : ""}`);
   },
+
+  async adjust(payload: {
+    productId: string;
+    adjustmentKind: "OPENING_STOCK" | "STOCK_IN" | "DAMAGE_OUT" | "CORRECTION";
+    qtyDelta: number;
+    unitCost?: number;
+    notes: string;
+  }) {
+    const res = await apiRequest<{ product: ProductRecord; movement: StockMovementRecord }>(
+      "/api/v1/stock-movements/adjust",
+      {
+        method: "POST",
+        body: payload,
+      },
+    );
+    return res.data;
+  },
 };

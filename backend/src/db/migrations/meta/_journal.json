@@ -71,6 +71,20 @@
       "when": 1796183100741,
       "tag": "0009_mysterious_human_fly",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796192386229,
+      "tag": "0010_known_terrax",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796193740668,
+      "tag": "0011_steep_stardust",
+      "breakpoints": true
     }
   ]
 }

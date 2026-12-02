@@ -3,12 +3,14 @@ import type {
   CreateSalePayload,
   CustomerStatementReportResponse,
   DashboardSummaryResponse,
+  GlobalSearchItem,
   ProfitVarianceReportResponse,
   SaleDetail,
   SaleListItem,
   SaleMode,
   SalePaymentStatus,
   SaleStatus,
+  SupplierStatementReportResponse,
 } from "@/types/api";
 import { generateUUID } from "@/lib/utils";
 import { apiRequest } from "./apiClient";
@@ -134,5 +136,29 @@ export const reportsService = {
       `/api/v1/reports/customer-statement${qs ? `?${qs}` : ""}`
     );
     return res.data;
+  },
+
+  async getSupplierStatement(params: {
+    supplierId?: string;
+    from?: string;
+    to?: string;
+  } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.supplierId) searchParams.set("supplierId", params.supplierId);
+    if (params.from) searchParams.set("from", params.from);
+    if (params.to) searchParams.set("to", params.to);
+    const qs = searchParams.toString();
+    const res = await apiRequest<SupplierStatementReportResponse>(
+      `/api/v1/reports/supplier-statement${qs ? `?${qs}` : ""}`
+    );
+    return res.data;
+  },
+
+  async globalSearch(q: string, limit = 5) {
+    const searchParams = new URLSearchParams({ q, limit: String(limit) });
+    const res = await apiRequest<{ items: GlobalSearchItem[] }>(
+      `/api/v1/reports/global-search?${searchParams.toString()}`
+    );
+    return res.data.items;
   },
 };

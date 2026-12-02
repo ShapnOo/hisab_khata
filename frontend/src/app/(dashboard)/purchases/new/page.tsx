@@ -57,6 +57,10 @@ export default function NewPurchasePage() {
   const [supplierId, setSupplierId] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(todayLocalIso);
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
+  const [challanNo, setChallanNo] = useState("");
+  const [challanDate, setChallanDate] = useState("");
+  const [gatepassNo, setGatepassNo] = useState("");
+  const [gatepassDate, setGatepassDate] = useState("");
   const [otherCostAmount, setOtherCostAmount] = useState("0");
   const [otherCostNote, setOtherCostNote] = useState("");
   const [notes, setNotes] = useState("");
@@ -227,6 +231,10 @@ export default function NewPurchasePage() {
           supplierId,
           purchaseDate,
           supplierInvoiceNo: supplierInvoiceNo.trim() || null,
+          challanNo: challanNo.trim() || null,
+          challanDate: challanDate || null,
+          gatepassNo: gatepassNo.trim() || null,
+          gatepassDate: gatepassDate || null,
           otherCostAmount: Math.max(0, Number(otherCostAmount) || 0),
           otherCostNote: otherCostNote.trim() || null,
           paidAmount: Number(paidNum.toFixed(2)),
@@ -402,12 +410,58 @@ export default function NewPurchasePage() {
                 />
               </FieldWrapper>
 
-              <FieldWrapper label="Supplier Bill / Challan No" htmlFor="stk-inv-no">
+              <FieldWrapper label="Supplier Bill / Invoice No" htmlFor="stk-inv-no">
                 <Input
                   id="stk-inv-no"
                   value={supplierInvoiceNo}
                   onChange={(e) => setSupplierInvoiceNo(e.target.value)}
                   placeholder="Optional ref no"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper label="Challan No" htmlFor="stk-challan-no">
+                <Input
+                  id="stk-challan-no"
+                  value={challanNo}
+                  onChange={(e) => {
+                    setChallanNo(e.target.value);
+                    setIdempotencyKey(generateUUID());
+                  }}
+                  placeholder="Optional challan no"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper label="Challan Date">
+                <DatePicker
+                  value={challanDate}
+                  onChange={(val) => {
+                    setChallanDate(val);
+                    setIdempotencyKey(generateUUID());
+                  }}
+                  placeholder="Select challan date"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper label="Gatepass No" htmlFor="stk-gatepass-no">
+                <Input
+                  id="stk-gatepass-no"
+                  value={gatepassNo}
+                  onChange={(e) => {
+                    setGatepassNo(e.target.value);
+                    setIdempotencyKey(generateUUID());
+                  }}
+                  placeholder="Optional gatepass no"
+                />
+              </FieldWrapper>
+
+              <FieldWrapper label="Gatepass Date">
+                <DatePicker
+                  value={gatepassDate}
+                  onChange={(val) => {
+                    setGatepassDate(val);
+                    setIdempotencyKey(generateUUID());
+                  }}
+                  placeholder="Select gatepass date"
                 />
               </FieldWrapper>
 

@@ -135,7 +135,7 @@ export default function LoginPage() {
           </div>
 
           <div className="relative z-10 mt-8 pt-4 border-t border-white/15 text-[11px] text-blue-100/80 flex items-center justify-between">
-            <span>Argon2id + HttpOnly Sessions</span>
+            <span>Developed by Tahmid Afsar Shapno</span>
             <span className="font-mono font-semibold">v1.0</span>
           </div>
         </div>

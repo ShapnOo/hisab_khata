@@ -24,6 +24,10 @@ export const purchases = pgTable(
       .notNull()
       .references(() => suppliers.id, { onDelete: "restrict" }),
     supplierInvoiceNo: varchar("supplier_invoice_no", { length: 100 }),
+    challanNo: varchar("challan_no", { length: 100 }),
+    challanDate: date("challan_date"),
+    gatepassNo: varchar("gatepass_no", { length: 100 }),
+    gatepassDate: date("gatepass_date"),
     purchaseDate: date("purchase_date").notNull(),
     totalAmount: numeric("total_amount", { precision: 14, scale: 2 }).notNull(),
     otherCostAmount: numeric("other_cost_amount", { precision: 14, scale: 2 })

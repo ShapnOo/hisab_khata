@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FolderTree, History, Package, Pencil, Plus } from "lucide-react";
+import { AlertTriangle, FolderTree, History, Package, PackagePlus, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -17,9 +17,10 @@ import {
   QuickBrandModal,
   QuickCategoryModal,
 } from "@/features/products/ProductModals";
+import { StockAdjustModal } from "@/features/products/StockAdjustModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, getUrlSearchParam } from "@/lib/utils";
 import {
   brandsService,
   categoriesService,
@@ -34,7 +35,7 @@ export default function ProductsPage() {
   const { hasPermission } = useAuth();
 
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => getUrlSearchParam("search"));
   const debouncedSearch = useDebouncedValue(search, 250);
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
@@ -44,6 +45,10 @@ export default function ProductsPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
+  const [adjustState, setAdjustState] = useState<{
+    open: boolean;
+    product: ProductRecord | null;
+  }>({ open: false, product: null });
   const [quickCatState, setQuickCatState] = useState<{
     open: boolean;
     defaultParentId: string | null;
@@ -214,16 +219,26 @@ export default function ProductsPage() {
             <History className="size-3" /> History
           </Button>
           {canUpdate && (
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                setEditingProduct(p);
-                setFormOpen(true);
-              }}
-            >
-              <Pencil className="size-3" /> Edit
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setAdjustState({ open: true, product: p })}
+                title="Add opening stock or adjust stock"
+              >
+                <PackagePlus className="size-3" /> Stock
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setEditingProduct(p);
+                  setFormOpen(true);
+                }}
+              >
+                <Pencil className="size-3" /> Edit
+              </Button>
+            </>
           )}
         </div>
       ),
@@ -245,6 +260,15 @@ export default function ProductsPage() {
               <FolderTree className="size-3.5" />
               Categories &amp; Brands
             </Link>
+            {canUpdate && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAdjustState({ open: true, product: null })}
+              >
+                <PackagePlus className="size-3.5" /> Opening / Adjust Stock
+              </Button>
+            )}
             {canCreate && (
               <Button
                 size="sm"
@@ -402,6 +426,15 @@ export default function ProductsPage() {
       <ProductStockHistoryModal
         product={historyProduct}
         onClose={() => setHistoryProduct(null)}
+      />
+
+      <StockAdjustModal
+        key={adjustState.open ? (adjustState.product?.id ?? "open") : "closed"}
+        open={adjustState.open}
+        onClose={() => setAdjustState({ open: false, product: null })}
+        products={productsQuery.data?.data ?? []}
+        defaultProduct={adjustState.product}
+        canViewCost={canViewCost}
       />
     </div>
   );
