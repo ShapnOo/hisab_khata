@@ -15,6 +15,15 @@ export const corsOptions: CorsOptions = {
       return;
     }
 
+    if (
+      env.ENABLE_SWAGGER &&
+      !env.isProduction &&
+      (origin === `http://localhost:${env.PORT}` || origin === `http://127.0.0.1:${env.PORT}`)
+    ) {
+      callback(null, true);
+      return;
+    }
+
     callback(new ForbiddenError(`Origin ${origin} is not allowed by CORS policy`, "CORS_FORBIDDEN"));
   },
   credentials: true,
