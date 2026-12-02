@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve symlinked script path so `air` works from anywhere when linked into PATH
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
+BACKEND_DIR="$ROOT_DIR/backend"
+FRONTEND_DIR="$ROOT_DIR/frontend"
+MODE="${1:-dev}"
+
+if [[ "$MODE" != "dev" && "$MODE" != "start" ]]; then
+  echo "Usage: air [dev|start]"
+  exit 1
+fi
+
+if [[ ! -d "$BACKEND_DIR" || ! -d "$FRONTEND_DIR" ]]; then
+  echo "Error: Could not find backend/ and frontend/ in $ROOT_DIR"
+  exit 1
+fi
+
+BACKEND_PID=""
+FRONTEND_PID=""
+
+kill_tree() {
+  local pid=$1
+  local children
+  children=$(pgrep -P "$pid" 2>/dev/null || true)
+  for child in $children; do
+    kill_tree "$child"
+  done
+  kill -TERM "$pid" 2>/dev/null || true
+}
+
+cleanup() {
+  local exit_code=$?
+  trap - INT TERM EXIT
+  echo ""
+  echo "Stopping Hisab Khata (backend & frontend)..."
+  if [[ -n "$FRONTEND_PID" ]] && kill -0 "$FRONTEND_PID" 2>/dev/null; then
+    kill_tree "$FRONTEND_PID"
+  fi
+  if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+    kill_tree "$BACKEND_PID"
+  fi
+  wait 2>/dev/null || true
+  exit "$exit_code"
+}
+
+trap cleanup INT TERM EXIT
+
+echo "Starting Hisab Khata ($MODE)..."
+echo "  Backend : http://localhost:4000"
+echo "  Frontend: http://localhost:3000"
+echo "Press Ctrl+C to stop both."
+echo ""
+
+(
+  cd "$BACKEND_DIR"
+  npm run "$MODE" 2>&1 | awk '{ print "[backend]  " $0; fflush() }'
+) &
+BACKEND_PID=$!
+
+(
+  cd "$FRONTEND_DIR"
+  npm run "$MODE" 2>&1 | awk '{ print "[frontend] " $0; fflush() }'
+) &
+FRONTEND_PID=$!
+
+# Wait for either process to exit; cleanup trap will stop the other
+while kill -0 "$BACKEND_PID" 2>/dev/null && kill -0 "$FRONTEND_PID" 2>/dev/null; do
+  sleep 1
+done
+
+wait
