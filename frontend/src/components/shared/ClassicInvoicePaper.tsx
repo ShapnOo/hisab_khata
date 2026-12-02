@@ -83,7 +83,7 @@ export function ClassicInvoicePaper<T>({
                       {m.label}
                     </td>
                     <td
-                      className={`px-2.5 py-1 text-center font-mono font-semibold text-slate-900 ${
+                      className={`px-2.5 py-1 text-right font-mono font-semibold text-slate-900 ${
                         m.highlight ? "bg-[#dce3f2] font-extrabold text-[#1e3264]" : "bg-white"
                       }`}
                     >
