@@ -654,3 +654,63 @@ export interface BusinessReportsResponse {
     isLowStock: boolean;
   }>;
 }
+
+export type CustomerStatementReportResponse =
+  | {
+      mode: "summary";
+      customerSummaries: Array<{
+        customerId: string;
+        name: string;
+        phone: string | null;
+        customerType: CustomerType;
+        creditLimit: string | null;
+        currentDue: string;
+        periodBilled: string;
+        periodPaid: string;
+        invoiceCount: number;
+        paymentCount: number;
+      }>;
+    }
+  | {
+      mode: "detail";
+      customer: {
+        id: string;
+        name: string;
+        phone: string | null;
+        address: string | null;
+        customerType: CustomerType;
+        creditLimit: string | null;
+        currentDue: string;
+      };
+      summary: {
+        openingDue: string;
+        totalBilled: string;
+        totalPaid: string;
+        closingDue: string;
+        currentDue: string;
+        invoiceCount: number;
+        paymentCount: number;
+      };
+      dailyRows: Array<{
+        date: string;
+        invoiceCount: number;
+        paymentCount: number;
+        billedAmount: string;
+        paidAmount: string;
+        netChange: string;
+        closingDue: string;
+        invoiceNos: string[];
+        receiptNos: string[];
+      }>;
+      transactions: Array<{
+        id: string;
+        type: "SALE" | "PAYMENT";
+        date: string;
+        referenceNo: string;
+        modeOrMethod: string;
+        billedAmount: string;
+        paidAmount: string;
+        status: string;
+        balanceAfter: string;
+      }>;
+    };

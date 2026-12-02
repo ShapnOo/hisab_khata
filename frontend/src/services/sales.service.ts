@@ -1,6 +1,7 @@
 import type {
   BusinessReportsResponse,
   CreateSalePayload,
+  CustomerStatementReportResponse,
   DashboardSummaryResponse,
   ProfitVarianceReportResponse,
   SaleDetail,
@@ -113,6 +114,24 @@ export const reportsService = {
     const qs = searchParams.toString();
     const res = await apiRequest<BusinessReportsResponse>(
       `/api/v1/reports/business${qs ? `?${qs}` : ""}`
+    );
+    return res.data;
+  },
+
+  async getCustomerStatement(params: {
+    customerId?: string;
+    from?: string;
+    to?: string;
+    saleMode?: SaleMode | "";
+  } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.customerId) searchParams.set("customerId", params.customerId);
+    if (params.from) searchParams.set("from", params.from);
+    if (params.to) searchParams.set("to", params.to);
+    if (params.saleMode) searchParams.set("saleMode", params.saleMode);
+    const qs = searchParams.toString();
+    const res = await apiRequest<CustomerStatementReportResponse>(
+      `/api/v1/reports/customer-statement${qs ? `?${qs}` : ""}`
     );
     return res.data;
   },

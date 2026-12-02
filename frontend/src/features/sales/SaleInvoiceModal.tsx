@@ -10,7 +10,7 @@ import { BrandLogo } from "@/components/shared/BrandLogo";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
 import { salesService } from "@/services/sales.service";
 
@@ -69,7 +69,7 @@ export function SaleInvoiceModal({ saleId, onClose, onVoided }: SaleInvoiceModal
   };
 
   const handlePrint = () => {
-    window.print();
+    printDocument(sale ? `Invoice-${sale.invoiceNo}` : "Hisab-Khata-Invoice");
   };
 
   const hasDiscount = sale ? Number(sale.discountAmount) > 0.005 : false;

@@ -8,10 +8,11 @@ import { authorize } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import {
   businessReportsHandler,
+  customerStatementReportHandler,
   dashboardSummaryHandler,
   profitVarianceReportHandler,
 } from "./reports.controller.js";
-import { profitVarianceQuerySchema } from "./reports.schema.js";
+import { customerStatementQuerySchema, profitVarianceQuerySchema } from "./reports.schema.js";
 
 export const reportsRouter = Router();
 
@@ -60,4 +61,22 @@ reportsRouter.get(
   authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
   validateRequest({ query: profitVarianceQuerySchema }),
   asyncHandler(businessReportsHandler),
+);
+
+openApiRegistry.registerPath({
+  method: "get",
+  path: "/api/v1/reports/customer-statement",
+  tags: ["Reports & Analytics"],
+  summary: "Customer-wise date-by-date payment, billing & due statement report",
+  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
+  request: { query: customerStatementQuerySchema },
+  responses: { 200: { description: "Customer-wise payment & due statement" } },
+});
+
+reportsRouter.get(
+  "/customer-statement",
+  authenticateMiddleware,
+  authorize(PERMISSIONS.REPORTS_VIEW_PROFIT),
+  validateRequest({ query: customerStatementQuerySchema }),
+  asyncHandler(customerStatementReportHandler),
 );

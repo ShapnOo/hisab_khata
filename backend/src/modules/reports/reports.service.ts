@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "../../config/database.js";
+import { NotFoundError } from "../../common/errors/AppError.js";
 import { dec, toMoneyString } from "../../common/utils/decimal.js";
 import {
   customerPayments,
@@ -12,7 +13,7 @@ import {
   suppliers,
   users,
 } from "../../db/schema/index.js";
-import type { ProfitVarianceQuery } from "./reports.schema.js";
+import type { CustomerStatementQuery, ProfitVarianceQuery } from "./reports.schema.js";
 
 function getBdTodayRange(): { bdDate: string; start: Date; end: Date } {
   const bdDate = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -710,5 +711,296 @@ export async function getBusinessReports(query: ProfitVarianceQuery) {
     customerDueRows,
     supplierPayableRows,
     stockValuationRows,
+  };
+}
+
+function toBdDateString(date: Date): string {
+  return new Date(date.getTime() + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export async function getCustomerStatementReport(query: CustomerStatementQuery) {
+  const fromDate = query.from ? new Date(`${query.from}T00:00:00.000+06:00`) : null;
+  const toDate = query.to ? new Date(`${query.to}T23:59:59.999+06:00`) : null;
+
+  if (!query.customerId) {
+    const salesConds = [eq(sales.status, "COMPLETED")];
+    if (fromDate) salesConds.push(gte(sales.createdAt, fromDate));
+    if (toDate) salesConds.push(lte(sales.createdAt, toDate));
+    if (query.saleMode) salesConds.push(eq(sales.defaultSaleMode, query.saleMode));
+
+    const payConds = [eq(customerPayments.status, "COMPLETED")];
+    if (fromDate) payConds.push(gte(customerPayments.paidAt, fromDate));
+    if (toDate) payConds.push(lte(customerPayments.paidAt, toDate));
+
+    const [customerList, salesAgg, paymentsAgg] = await Promise.all([
+      db
+        .select({
+          id: customers.id,
+          name: customers.name,
+          phone: customers.phone,
+          customerType: customers.customerType,
+          creditLimit: customers.creditLimit,
+          currentDue: customers.currentDue,
+        })
+        .from(customers)
+        .where(isNull(customers.deletedAt))
+        .orderBy(desc(customers.currentDue), asc(customers.name)),
+      db
+        .select({
+          customerId: sales.customerId,
+          billed: sql<string>`COALESCE(SUM(${sales.totalAmount}), 0)::numeric(14,2)::text`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(sales)
+        .where(and(...salesConds))
+        .groupBy(sales.customerId),
+      db
+        .select({
+          customerId: customerPayments.customerId,
+          paid: sql<string>`COALESCE(SUM(${customerPayments.amount}), 0)::numeric(14,2)::text`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(customerPayments)
+        .where(and(...payConds))
+        .groupBy(customerPayments.customerId),
+    ]);
+
+    const salesMap = new Map(salesAgg.map((r) => [r.customerId, r]));
+    const payMap = new Map(paymentsAgg.map((r) => [r.customerId, r]));
+
+    const customerSummaries = customerList.map((c) => {
+      const s = salesMap.get(c.id);
+      const p = payMap.get(c.id);
+      return {
+        customerId: c.id,
+        name: c.name,
+        phone: c.phone,
+        customerType: c.customerType,
+        creditLimit: c.creditLimit,
+        currentDue: c.currentDue,
+        periodBilled: s?.billed ?? "0.00",
+        periodPaid: p?.paid ?? "0.00",
+        invoiceCount: s?.count ?? 0,
+        paymentCount: p?.count ?? 0,
+      };
+    });
+
+    return {
+      mode: "summary" as const,
+      customerSummaries,
+    };
+  }
+
+  const customerRows = await db
+    .select({
+      id: customers.id,
+      name: customers.name,
+      phone: customers.phone,
+      address: customers.address,
+      customerType: customers.customerType,
+      creditLimit: customers.creditLimit,
+      currentDue: customers.currentDue,
+    })
+    .from(customers)
+    .where(and(eq(customers.id, query.customerId), isNull(customers.deletedAt)))
+    .limit(1);
+
+  const customer = customerRows[0];
+  if (!customer) {
+    throw new NotFoundError("Customer not found", "CUSTOMER_NOT_FOUND");
+  }
+
+  const salesConds = [eq(sales.customerId, query.customerId), eq(sales.status, "COMPLETED")];
+  if (fromDate) salesConds.push(gte(sales.createdAt, fromDate));
+  if (toDate) salesConds.push(lte(sales.createdAt, toDate));
+  if (query.saleMode) salesConds.push(eq(sales.defaultSaleMode, query.saleMode));
+
+  const payConds = [
+    eq(customerPayments.customerId, query.customerId),
+    eq(customerPayments.status, "COMPLETED"),
+  ];
+  if (fromDate) payConds.push(gte(customerPayments.paidAt, fromDate));
+  if (toDate) payConds.push(lte(customerPayments.paidAt, toDate));
+
+  const [saleRows, paymentRows, afterToSalesRes, afterToPaymentsRes] = await Promise.all([
+    db
+      .select({
+        id: sales.id,
+        invoiceNo: sales.invoiceNo,
+        defaultSaleMode: sales.defaultSaleMode,
+        totalAmount: sales.totalAmount,
+        paidAmount: sales.paidAmount,
+        dueAmount: sales.dueAmount,
+        paymentStatus: sales.paymentStatus,
+        createdAt: sales.createdAt,
+      })
+      .from(sales)
+      .where(and(...salesConds))
+      .orderBy(asc(sales.createdAt)),
+    db
+      .select({
+        id: customerPayments.id,
+        receiptNo: customerPayments.receiptNo,
+        amount: customerPayments.amount,
+        paymentMethod: customerPayments.paymentMethod,
+        referenceNo: customerPayments.referenceNo,
+        receivedByName: users.name,
+        paidAt: customerPayments.paidAt,
+      })
+      .from(customerPayments)
+      .innerJoin(users, eq(customerPayments.receivedBy, users.id))
+      .where(and(...payConds))
+      .orderBy(asc(customerPayments.paidAt)),
+    toDate
+      ? db
+          .select({
+            total: sql<string>`COALESCE(SUM(${sales.totalAmount}), 0)::numeric(14,2)::text`,
+          })
+          .from(sales)
+          .where(
+            and(
+              eq(sales.customerId, query.customerId),
+              eq(sales.status, "COMPLETED"),
+              gt(sales.createdAt, toDate),
+            ),
+          )
+      : Promise.resolve([{ total: "0.00" }]),
+    toDate
+      ? db
+          .select({
+            total: sql<string>`COALESCE(SUM(${customerPayments.amount}), 0)::numeric(14,2)::text`,
+          })
+          .from(customerPayments)
+          .where(
+            and(
+              eq(customerPayments.customerId, query.customerId),
+              eq(customerPayments.status, "COMPLETED"),
+              gt(customerPayments.paidAt, toDate),
+            ),
+          )
+      : Promise.resolve([{ total: "0.00" }]),
+  ]);
+
+  const totalBilledDec = saleRows.reduce((acc, s) => acc.plus(dec(s.totalAmount)), dec(0));
+  const totalPaidDec = paymentRows.reduce((acc, p) => acc.plus(dec(p.amount)), dec(0));
+  const billedAfterToDec = dec(afterToSalesRes[0]?.total ?? 0);
+  const paidAfterToDec = dec(afterToPaymentsRes[0]?.total ?? 0);
+
+  const closingDueDec = dec(customer.currentDue).minus(billedAfterToDec.minus(paidAfterToDec));
+  const openingDueDec = closingDueDec.minus(totalBilledDec.minus(totalPaidDec));
+
+  // Group by BD date (YYYY-MM-DD)
+  const dayMap = new Map<
+    string,
+    {
+      date: string;
+      invoiceCount: number;
+      paymentCount: number;
+      billedDec: ReturnType<typeof dec>;
+      paidDec: ReturnType<typeof dec>;
+      invoiceNos: string[];
+      receiptNos: string[];
+    }
+  >();
+
+  const ensureDay = (date: string) => {
+    let entry = dayMap.get(date);
+    if (!entry) {
+      entry = {
+        date,
+        invoiceCount: 0,
+        paymentCount: 0,
+        billedDec: dec(0),
+        paidDec: dec(0),
+        invoiceNos: [],
+        receiptNos: [],
+      };
+      dayMap.set(date, entry);
+    }
+    return entry;
+  };
+
+  for (const s of saleRows) {
+    const d = toBdDateString(new Date(s.createdAt));
+    const entry = ensureDay(d);
+    entry.invoiceCount += 1;
+    entry.billedDec = entry.billedDec.plus(dec(s.totalAmount));
+    entry.invoiceNos.push(s.invoiceNo);
+  }
+
+  for (const p of paymentRows) {
+    const d = toBdDateString(new Date(p.paidAt));
+    const entry = ensureDay(d);
+    entry.paymentCount += 1;
+    entry.paidDec = entry.paidDec.plus(dec(p.amount));
+    entry.receiptNos.push(p.receiptNo);
+  }
+
+  let runningDayDue = openingDueDec;
+  const dailyRows = Array.from(dayMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((entry) => {
+      const netDec = entry.billedDec.minus(entry.paidDec);
+      runningDayDue = runningDayDue.plus(netDec);
+      return {
+        date: entry.date,
+        invoiceCount: entry.invoiceCount,
+        paymentCount: entry.paymentCount,
+        billedAmount: toMoneyString(entry.billedDec),
+        paidAmount: toMoneyString(entry.paidDec),
+        netChange: toMoneyString(netDec),
+        closingDue: toMoneyString(runningDayDue),
+        invoiceNos: entry.invoiceNos,
+        receiptNos: entry.receiptNos,
+      };
+    });
+
+  // Chronological transactions with running balance
+  const rawTx = [
+    ...saleRows.map((s) => ({
+      id: s.id,
+      type: "SALE" as const,
+      date: s.createdAt,
+      referenceNo: s.invoiceNo,
+      modeOrMethod: s.defaultSaleMode === "BULK" ? "Wholesale" : "Single Retail",
+      billedAmount: s.totalAmount,
+      paidAmount: "0.00",
+      status: s.paymentStatus,
+    })),
+    ...paymentRows.map((p) => ({
+      id: p.id,
+      type: "PAYMENT" as const,
+      date: p.paidAt,
+      referenceNo: p.receiptNo,
+      modeOrMethod: p.paymentMethod + (p.referenceNo ? ` · ${p.referenceNo}` : ""),
+      billedAmount: "0.00",
+      paidAmount: p.amount,
+      status: p.receivedByName,
+    })),
+  ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  let runningTxDue = openingDueDec;
+  const transactions = rawTx.map((tx) => {
+    runningTxDue = runningTxDue.plus(dec(tx.billedAmount)).minus(dec(tx.paidAmount));
+    return {
+      ...tx,
+      balanceAfter: toMoneyString(runningTxDue),
+    };
+  });
+
+  return {
+    mode: "detail" as const,
+    customer,
+    summary: {
+      openingDue: toMoneyString(openingDueDec),
+      totalBilled: toMoneyString(totalBilledDec),
+      totalPaid: toMoneyString(totalPaidDec),
+      closingDue: toMoneyString(closingDueDec),
+      currentDue: customer.currentDue,
+      invoiceCount: saleRows.length,
+      paymentCount: paymentRows.length,
+    },
+    dailyRows,
+    transactions,
   };
 }

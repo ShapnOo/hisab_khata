@@ -246,6 +246,7 @@ dialog::backdrop {
     height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
+    color-scheme: light !important;
     background: #ffffff !important;
     color: #0f172a !important;
     -webkit-print-color-adjust: exact;
@@ -261,17 +262,23 @@ dialog::backdrop {
     max-width: 100% !important;
     padding: 0 !important;
     margin: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
   }
 
-  .no-print,
-  aside,
-  header,
-  nav,
-  nextjs-portal {
+  /* When a modal is open, hide everything outside the open dialog (including sibling tables/headers) */
+  body:has(dialog[open]) main *:not(dialog[open]):not(dialog[open] *):not(:has(dialog[open])),
+  body:has(dialog[open]) > *:not(dialog[open]):not(:has(dialog[open])) {
     display: none !important;
   }
 
-  body:has(dialog[open]) main > *:not(:has(dialog[open])) {
+  .no-print,
+  dialog[open] .no-print,
+  aside,
+  header,
+  nav,
+  nextjs-portal,
+  [data-sonner-toaster] {
     display: none !important;
   }
 
@@ -286,6 +293,7 @@ dialog::backdrop {
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     background: #ffffff !important;
     color: #0f172a !important;
@@ -295,10 +303,17 @@ dialog::backdrop {
     display: none !important;
   }
 
+  .native-modal-body {
+    padding: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
   .printable-invoice,
   .printable-report {
     width: 100% !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     padding: 0 !important;
     margin: 0 !important;
@@ -317,6 +332,20 @@ dialog::backdrop {
     border-collapse: collapse !important;
     font-size: 10.5px !important;
     font-variant-numeric: tabular-nums;
+  }
+
+  .printable-report table {
+    font-size: 9.5px !important;
+  }
+
+  .printable-report th,
+  .printable-report td {
+    padding: 5px 6px !important;
+  }
+
+  .printable-report button {
+    color: #0f172a !important;
+    text-decoration: none !important;
   }
 
   .printable-invoice thead,

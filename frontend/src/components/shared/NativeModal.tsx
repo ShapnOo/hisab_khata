@@ -58,7 +58,7 @@ export function NativeModal({
       }}
       className={`m-auto w-[calc(100%-1.5rem)] sm:w-[calc(100%-3rem)] ${maxWidthClass} rounded-2xl border border-border/80 bg-card text-card-foreground p-0 shadow-2xl backdrop:bg-slate-950/55 backdrop:backdrop-blur-xs`}
     >
-      <div className="flex items-start justify-between gap-4 px-5 py-4 sm:px-7 sm:py-5 border-b border-border/70">
+      <div className="no-print flex items-start justify-between gap-4 px-5 py-4 sm:px-7 sm:py-5 border-b border-border/70">
         <div>
           <h2 id={titleId} className="text-sm sm:text-base font-extrabold tracking-tight text-foreground">
             {title}
@@ -76,7 +76,7 @@ export function NativeModal({
           <X className="size-4" />
         </button>
       </div>
-      <div className="p-5 sm:p-7 max-h-[84vh] overflow-y-auto">{children}</div>
+      <div className="native-modal-body p-5 sm:p-7 max-h-[84vh] overflow-y-auto print:p-0 print:max-h-none print:overflow-visible">{children}</div>
     </dialog>
   );
 }

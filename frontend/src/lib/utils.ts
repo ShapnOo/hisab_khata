@@ -44,3 +44,19 @@ export function generateUUID(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+export function printDocument(title?: string): void {
+  if (typeof window === "undefined") return;
+  const previousTitle = document.title;
+  if (title) {
+    document.title = title;
+  }
+  const restore = () => {
+    document.title = previousTitle;
+    window.removeEventListener("afterprint", restore);
+  };
+  window.addEventListener("afterprint", restore, { once: true });
+  window.print();
+  // Fallback in case browser does not fire afterprint synchronously/reliably
+  window.setTimeout(restore, 1000);
+}

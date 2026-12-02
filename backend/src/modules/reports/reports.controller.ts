@@ -1,9 +1,10 @@
 import type { Request, Response } from "express";
 import { PERMISSIONS } from "../../common/constants/permissions.js";
 import { sendSuccess } from "../../common/http/apiResponse.js";
-import type { ProfitVarianceQuery } from "./reports.schema.js";
+import type { CustomerStatementQuery, ProfitVarianceQuery } from "./reports.schema.js";
 import {
   getBusinessReports,
+  getCustomerStatementReport,
   getDashboardSummary,
   getProfitAndVarianceReport,
 } from "./reports.service.js";
@@ -26,5 +27,11 @@ export async function profitVarianceReportHandler(req: Request, res: Response): 
 export async function businessReportsHandler(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as ProfitVarianceQuery;
   const report = await getBusinessReports(query);
+  sendSuccess(res, report);
+}
+
+export async function customerStatementReportHandler(req: Request, res: Response): Promise<void> {
+  const query = req.query as unknown as CustomerStatementQuery;
+  const report = await getCustomerStatementReport(query);
   sendSuccess(res, report);
 }

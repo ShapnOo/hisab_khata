@@ -17,7 +17,7 @@ import { DatePicker } from "@/components/shared/DatePicker";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { useAuth } from "@/hooks/useAuth";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDateTime, printDocument } from "@/lib/utils";
 import { reportsService } from "@/services";
 import type { SaleMode } from "@/types/api";
 
@@ -146,11 +146,18 @@ export default function ReportsPage() {
           icon={BarChart3}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => window.print()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => printDocument(`Hisab-Khata-${activeTabMeta.title.replace(/[^a-zA-Z0-9]+/g, "-")}`)}
+              >
                 <FileDown className="size-4" />
                 Save PDF
               </Button>
-              <Button size="sm" onClick={() => window.print()}>
+              <Button
+                size="sm"
+                onClick={() => printDocument(`Hisab-Khata-${activeTabMeta.title.replace(/[^a-zA-Z0-9]+/g, "-")}`)}
+              >
                 <Printer className="size-4" />
                 Print Report
               </Button>
