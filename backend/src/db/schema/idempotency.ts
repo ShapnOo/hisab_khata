@@ -1,5 +1,5 @@
 import {
-  pgTable,
+  pgSchema,
   uuid,
   varchar,
   integer,
@@ -10,7 +10,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
-export const idempotencyKeys = pgTable(
+export const infraSchema = pgSchema("infra");
+
+export const idempotencyKeys = infraSchema.table(
   "idempotency_keys",
   {
     id: uuid("id").defaultRandom().primaryKey(),

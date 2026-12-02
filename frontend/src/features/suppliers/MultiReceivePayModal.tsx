@@ -45,6 +45,7 @@ export function MultiReceivePayModal({
   const queryClient = useQueryClient();
 
   const [supplierId, setSupplierId] = useState(initialSupplierId);
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [overrides, setOverrides] = useState<Record<string, RowOverride>>({});
   const [lumpSumInput, setLumpSumInput] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
@@ -53,8 +54,13 @@ export function MultiReceivePayModal({
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const suppliersQuery = useQuery({
-    queryKey: ["suppliers", "active-select"],
-    queryFn: () => suppliersService.list({ limit: 100, activeOnly: true }),
+    queryKey: ["suppliers", "active-select", supplierSearch],
+    queryFn: () =>
+      suppliersService.list({
+        limit: 100,
+        search: supplierSearch || undefined,
+        activeOnly: true,
+      }),
     enabled: open,
   });
 
@@ -237,6 +243,7 @@ export function MultiReceivePayModal({
             <SearchableSelect
               options={supplierOptions}
               value={supplierId}
+              onSearchChange={setSupplierSearch}
               onChange={(nextId) => {
                 setSupplierId(nextId);
                 setOverrides({});

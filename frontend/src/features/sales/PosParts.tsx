@@ -523,7 +523,7 @@ export function PosPaymentModal({
             options={customers.map((c) => ({
               value: c.id,
               label: c.isWalkIn ? `${c.name} (Cash Only)` : `${c.name} (${c.customerType})`,
-              hint: c.phone || (Number(c.currentDue) > 0 ? `Due: ${formatCurrency(c.currentDue)}` : undefined),
+              sublabel: c.phone || (Number(c.currentDue) > 0 ? `Due: ${formatCurrency(c.currentDue)}` : undefined),
             }))}
           />
           {selectedCustomer && (

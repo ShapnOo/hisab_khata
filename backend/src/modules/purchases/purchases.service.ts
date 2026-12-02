@@ -799,10 +799,27 @@ export async function voidPurchaseReceive(
       const prevTotalValue = current.mul(currentAvg);
       const voidedValue = qty.mul(dec(item.unitCost));
       const nextTotalValue = prevTotalValue.minus(voidedValue);
-      const nextAvgCost =
-        nextStock.greaterThan(0) && nextTotalValue.greaterThan(0)
-          ? nextTotalValue.div(nextStock).toDecimalPlaces(2)
-          : dec(0);
+      let nextAvgCost = dec(0);
+      if (nextStock.greaterThan(0)) {
+        if (nextTotalValue.greaterThan(0)) {
+          nextAvgCost = nextTotalValue.div(nextStock).toDecimalPlaces(2);
+        } else {
+          const fallbackRows = await tx
+            .select({ unitCost: purchaseItems.unitCost })
+            .from(purchaseItems)
+            .innerJoin(purchases, eq(purchaseItems.purchaseId, purchases.id))
+            .where(
+              and(
+                eq(purchaseItems.productId, item.productId),
+                eq(purchases.status, "COMPLETED"),
+                sql`${purchases.id} <> ${purchaseId}`,
+              ),
+            )
+            .orderBy(desc(purchases.purchaseDate), desc(purchases.createdAt))
+            .limit(1);
+          nextAvgCost = fallbackRows[0] ? dec(fallbackRows[0].unitCost) : currentAvg;
+        }
+      }
 
       stockMap.set(item.productId, nextStock);
       avgCostMap.set(item.productId, nextAvgCost);
@@ -1042,9 +1059,13 @@ export async function returnPurchaseItems(
 
         const oldTotalValue = state.currentStock.mul(state.weightedAvgCost);
         const nextStock = state.currentStock.minus(retQty);
-        const nextAvgCost = nextStock.greaterThan(0)
-          ? Decimal.max(0, oldTotalValue.minus(retAmt).div(nextStock)).toDecimalPlaces(2)
-          : dec(0);
+        let nextAvgCost = dec(0);
+        if (nextStock.greaterThan(0)) {
+          const remVal = oldTotalValue.minus(retAmt);
+          nextAvgCost = remVal.greaterThan(0)
+            ? remVal.div(nextStock).toDecimalPlaces(2)
+            : state.weightedAvgCost;
+        }
 
         state.currentStock = nextStock;
         state.weightedAvgCost = nextAvgCost;

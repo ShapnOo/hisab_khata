@@ -23,6 +23,11 @@ const testEnforcedAuthLimiter = new RateLimiterMemory({
   duration: 60,
 });
 
+const refreshLimiter = new RateLimiterMemory({
+  points: env.isTest ? 500 : 30,
+  duration: 60,
+});
+
 function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
@@ -78,5 +83,23 @@ export async function loginRateLimitMiddleware(
         : 60;
     res.setHeader("Retry-After", String(retrySecs));
     next(new TooManyRequestsError("Too many login attempts. Please wait before trying again."));
+  }
+}
+
+export async function refreshRateLimitMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await refreshLimiter.consume(getClientIp(req));
+    next();
+  } catch (rateLimiterRes) {
+    const retrySecs =
+      typeof (rateLimiterRes as { msBeforeNext?: number })?.msBeforeNext === "number"
+        ? Math.ceil((rateLimiterRes as { msBeforeNext: number }).msBeforeNext / 1000)
+        : 60;
+    res.setHeader("Retry-After", String(retrySecs));
+    next(new TooManyRequestsError("Too many token refresh attempts. Please try again later."));
   }
 }

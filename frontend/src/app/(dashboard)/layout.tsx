@@ -37,7 +37,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener("wheel", handleWheel);
   }, []);
 
-  if (isLoading && !user) {
+  if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
         <div className="flex flex-col items-center gap-3">
@@ -45,7 +45,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <BrandLogo variant="mark" size="lg" />
           </div>
           <p className="text-xs font-semibold text-muted-foreground">
-            Verifying encrypted session...
+            {isLoading ? "Verifying encrypted session..." : "Redirecting to sign in..."}
           </p>
         </div>
       </div>

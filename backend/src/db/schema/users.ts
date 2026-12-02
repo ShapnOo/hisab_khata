@@ -1,4 +1,5 @@
 import {
+  pgSchema,
   pgTable,
   uuid,
   varchar,
@@ -10,6 +11,8 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 import { roles } from "./roles.js";
+
+export const authRuntimeSchema = pgSchema("auth_runtime");
 
 export const users = pgTable(
   "users",
@@ -33,7 +36,7 @@ export const users = pgTable(
   (table) => [index("idx_users_role_id").on(table.roleId)],
 );
 
-export const sessions = pgTable(
+export const sessions = authRuntimeSchema.table(
   "sessions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -58,7 +61,7 @@ export const sessions = pgTable(
   ],
 );
 
-export const revokedAccessTokens = pgTable(
+export const revokedAccessTokens = authRuntimeSchema.table(
   "revoked_access_tokens",
   {
     jti: uuid("jti").primaryKey(),

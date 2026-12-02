@@ -45,6 +45,7 @@ export function CollectBakiModal({
   const queryClient = useQueryClient();
 
   const [customerId, setCustomerId] = useState(initialCustomerId);
+  const [customerSearch, setCustomerSearch] = useState("");
   const [generalOverride, setGeneralOverride] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, RowOverride>>({});
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
@@ -53,8 +54,13 @@ export function CollectBakiModal({
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const customersQuery = useQuery({
-    queryKey: ["customers", "baki-collect-select"],
-    queryFn: () => customersService.list({ limit: 100, activeOnly: true }),
+    queryKey: ["customers", "baki-collect-select", customerSearch],
+    queryFn: () =>
+      customersService.list({
+        limit: 100,
+        search: customerSearch || undefined,
+        activeOnly: true,
+      }),
     enabled: open,
   });
 
@@ -187,6 +193,7 @@ export function CollectBakiModal({
             <SearchableSelect
               options={customerOptions}
               value={customerId}
+              onSearchChange={setCustomerSearch}
               onChange={(nextId) => {
                 setCustomerId(nextId);
                 setGeneralOverride(null);

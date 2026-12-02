@@ -17,6 +17,7 @@ import { PurchaseReturnModal } from "@/features/purchases/PurchaseReturnModal";
 import { MultiReceivePayModal } from "@/features/suppliers/MultiReceivePayModal";
 import { VoucherDetailModal } from "@/features/suppliers/VoucherDetailModal";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatCurrency } from "@/lib/utils";
 import { purchasesService, suppliersService } from "@/services";
 import type { PurchaseListItem } from "@/types/api";
@@ -26,7 +27,9 @@ export default function PurchasesPage() {
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [supplierId, setSupplierId] = useState("");
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
   const [receiveStatus, setReceiveStatus] = useState("");
   const [unpaidOnly, setUnpaidOnly] = useState(false);
@@ -50,20 +53,24 @@ export default function PurchasesPage() {
   const canVoidPayment = hasPermission("purchases:void");
 
   const suppliersQuery = useQuery({
-    queryKey: ["suppliers", "filter-list"],
-    queryFn: () => suppliersService.list({ limit: 100 }),
+    queryKey: ["suppliers", "filter-list", supplierSearch],
+    queryFn: () =>
+      suppliersService.list({
+        limit: 100,
+        search: supplierSearch || undefined,
+      }),
   });
 
   const purchasesQuery = useQuery({
     queryKey: [
       "purchases",
-      { page, search, supplierId, paymentStatus, receiveStatus, unpaidOnly, fromDate, toDate },
+      { page, search: debouncedSearch, supplierId, paymentStatus, receiveStatus, unpaidOnly, fromDate, toDate },
     ],
     queryFn: () =>
       purchasesService.list({
         page,
         limit: 15,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         supplierId: supplierId || undefined,
         paymentStatus: paymentStatus || undefined,
         status: receiveStatus || undefined,
@@ -314,6 +321,7 @@ export default function PurchasesPage() {
               <SearchableSelect
                 options={supplierOptions}
                 value={supplierId}
+                onSearchChange={setSupplierSearch}
                 onChange={(val) => {
                   setSupplierId(val);
                   setPage(1);

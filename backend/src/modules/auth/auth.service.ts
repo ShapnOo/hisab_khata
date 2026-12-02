@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { Request } from "express";
 import { db } from "../../config/database.js";
 import { env } from "../../config/env.js";
@@ -95,18 +95,23 @@ export async function loginWithPassword(
 
   const passwordValid = await verifyPassword(user.passwordHash, input.password);
   if (!passwordValid) {
-    const nextFailedAttempts = user.failedAttempts + 1;
-    const shouldLock = nextFailedAttempts >= MAX_FAILED_ATTEMPTS;
-    const lockedUntil = shouldLock ? new Date(now.getTime() + LOCKOUT_MINUTES * 60_000) : null;
-
-    await db
+    const lockDeadline = new Date(now.getTime() + LOCKOUT_MINUTES * 60_000).toISOString();
+    const [updatedFail] = await db
       .update(users)
       .set({
-        failedAttempts: nextFailedAttempts,
-        lockedUntil,
+        failedAttempts: sql`${users.failedAttempts} + 1`,
+        lockedUntil: sql`CASE WHEN ${users.failedAttempts} + 1 >= ${MAX_FAILED_ATTEMPTS} THEN ${lockDeadline}::timestamptz ELSE ${users.lockedUntil} END`,
         updatedAt: now,
       })
-      .where(eq(users.id, user.id));
+      .where(eq(users.id, user.id))
+      .returning({
+        failedAttempts: users.failedAttempts,
+        lockedUntil: users.lockedUntil,
+      });
+
+    const nextFailedAttempts = updatedFail?.failedAttempts ?? user.failedAttempts + 1;
+    const lockedUntil = updatedFail?.lockedUntil ?? null;
+    const shouldLock = nextFailedAttempts >= MAX_FAILED_ATTEMPTS;
 
     await recordAuditLog({
       actorId: user.id,
@@ -118,11 +123,11 @@ export async function loginWithPassword(
       req,
     });
 
-    if (shouldLock) {
+    if (shouldLock && lockedUntil) {
       throw new LockedError(
         "Account temporarily locked due to repeated failed login attempts.",
         "ACCOUNT_LOCKED",
-        { lockedUntil: lockedUntil!.toISOString() },
+        { lockedUntil: lockedUntil.toISOString() },
       );
     }
 

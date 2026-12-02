@@ -28,6 +28,7 @@ export function PurchaseReturnModal({
 }: PurchaseReturnModalProps) {
   const queryClient = useQueryClient();
   const [pickedPurchaseId, setPickedPurchaseId] = useState("");
+  const [purchaseSearch, setPurchaseSearch] = useState("");
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("Damaged / returned to supplier");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -35,10 +36,11 @@ export function PurchaseReturnModal({
   const activePurchaseId = initialPurchaseId || pickedPurchaseId;
 
   const { data: recentPurchasesRes } = useQuery({
-    queryKey: ["return-picker-purchases"],
+    queryKey: ["return-picker-purchases", purchaseSearch],
     queryFn: () =>
       purchasesService.list({
         status: "COMPLETED",
+        search: purchaseSearch || undefined,
         limit: 100,
       }),
     enabled: open && !initialPurchaseId,
@@ -142,6 +144,7 @@ export function PurchaseReturnModal({
             </label>
             <SearchableSelect
               value={pickedPurchaseId}
+              onSearchChange={setPurchaseSearch}
               onChange={(val) => {
                 setPickedPurchaseId(val);
                 setReturnQtys({});

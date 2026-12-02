@@ -30,6 +30,20 @@ export function proxy(request: NextRequest) {
   }
 
   if (hasSessionCookie && isPublic) {
+    if (request.nextUrl.searchParams.has("reauth")) {
+      const res = NextResponse.next();
+      for (const cookieName of [
+        "hk_access",
+        "__Host-hk_access",
+        "hk_refresh",
+        "__Host-hk_refresh",
+        "hk_csrf",
+        "__Host-hk_csrf",
+      ]) {
+        res.cookies.delete(cookieName);
+      }
+      return res;
+    }
     const homeUrl = new URL("/", request.url);
     return NextResponse.redirect(homeUrl);
   }

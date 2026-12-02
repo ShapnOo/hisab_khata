@@ -3,7 +3,10 @@ import { z } from "zod";
 import { openApiRegistry } from "../../config/swagger.js";
 import { asyncHandler } from "../../common/http/asyncHandler.js";
 import { authenticateMiddleware } from "../../middleware/authenticate.js";
-import { loginRateLimitMiddleware } from "../../middleware/rateLimiter.js";
+import {
+  loginRateLimitMiddleware,
+  refreshRateLimitMiddleware,
+} from "../../middleware/rateLimiter.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import {
   changePasswordHandler,
@@ -107,7 +110,7 @@ authRouter.post(
   asyncHandler(loginHandler),
 );
 
-authRouter.post("/refresh", asyncHandler(refreshHandler));
+authRouter.post("/refresh", refreshRateLimitMiddleware, asyncHandler(refreshHandler));
 
 authRouter.post("/logout", authenticateMiddleware, asyncHandler(logoutHandler));
 

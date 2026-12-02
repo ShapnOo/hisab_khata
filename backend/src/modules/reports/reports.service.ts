@@ -304,7 +304,7 @@ export async function getProfitAndVarianceReport(query: ProfitVarianceQuery) {
       db
         .select({
           mode: saleItems.saleMode,
-          revenue: sql<string>`COALESCE(SUM(${saleItems.lineTotal}), 0)::numeric(14,2)::text`,
+          revenue: sql<string>`COALESCE(SUM(CASE WHEN ${sales.subtotalAmount} > 0 THEN ${saleItems.lineTotal} * (${sales.totalAmount} / ${sales.subtotalAmount}) ELSE ${saleItems.lineTotal} END), 0)::numeric(14,2)::text`,
           count: sql<number>`COUNT(DISTINCT ${saleItems.saleId})::int`,
         })
         .from(saleItems)

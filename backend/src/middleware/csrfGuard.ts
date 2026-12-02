@@ -26,7 +26,11 @@ export function csrfGuardMiddleware(req: Request, _res: Response, next: NextFunc
 
   // If neither cookie nor bearer is present (e.g., /auth/login), still verify Origin if sent
   const origin = req.headers.origin;
-  if (typeof origin === "string" && !env.allowedOrigins.includes(origin)) {
+  const isSwaggerDevOrigin =
+    env.ENABLE_SWAGGER &&
+    !env.isProduction &&
+    (origin === `http://localhost:${env.PORT}` || origin === `http://127.0.0.1:${env.PORT}`);
+  if (typeof origin === "string" && !env.allowedOrigins.includes(origin) && !isSwaggerDevOrigin) {
     next(new ForbiddenError("Untrusted request origin", "CSRF_ORIGIN_MISMATCH"));
     return;
   }

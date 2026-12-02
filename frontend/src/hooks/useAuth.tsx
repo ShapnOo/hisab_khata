@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isLoginPage && isError) {
-      router.replace("/login");
+      router.replace("/login?reauth=1");
     }
   }, [isError, isLoginPage, router]);
 
@@ -57,9 +57,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await authService.logout();
+    } catch {
+      // Even if session/CSRF already expired, force client-side re-auth & cookie cleanup
     } finally {
       queryClient.clear();
-      router.replace("/login");
+      router.replace("/login?reauth=1");
     }
   }, [queryClient, router]);
 

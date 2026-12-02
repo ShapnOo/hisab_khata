@@ -17,6 +17,7 @@ import {
   type SaveCategoryPayload,
 } from "@/features/products/CategoryModals";
 import { useAuth } from "@/hooks/useAuth";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { brandsService, categoriesService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { BrandRecord, CategoryRecord } from "@/types/api";
@@ -28,12 +29,15 @@ export default function CategoriesPage() {
   const [activeTab, setActiveTab] = useState<"categories" | "subcategories" | "brands">("categories");
   const [catPage, setCatPage] = useState(1);
   const [catSearch, setCatSearch] = useState("");
+  const debouncedCatSearch = useDebouncedValue(catSearch, 250);
   const [subPage, setSubPage] = useState(1);
   const [subSearch, setSubSearch] = useState("");
+  const debouncedSubSearch = useDebouncedValue(subSearch, 250);
   const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
 
   const [brandPage, setBrandPage] = useState(1);
   const [brandSearch, setBrandSearch] = useState("");
+  const debouncedBrandSearch = useDebouncedValue(brandSearch, 250);
 
   const [formState, setFormState] = useState<{
     open: boolean;
@@ -56,37 +60,37 @@ export default function CategoriesPage() {
   });
 
   const parentTableQuery = useQuery({
-    queryKey: ["categories", "parents-table", { catPage, catSearch }],
+    queryKey: ["categories", "parents-table", { catPage, catSearch: debouncedCatSearch }],
     queryFn: () =>
       categoriesService.list({
         page: catPage,
         limit: 15,
         onlyParents: true,
-        search: catSearch.trim() || undefined,
+        search: debouncedCatSearch.trim() || undefined,
       }),
-    enabled: activeTab === "subcategories",
+    enabled: activeTab === "categories",
   });
 
   const subTableQuery = useQuery({
-    queryKey: ["categories", "subs-table", { subPage, subSearch, selectedParentId }],
+    queryKey: ["categories", "subs-table", { subPage, subSearch: debouncedSubSearch, selectedParentId }],
     queryFn: () =>
       categoriesService.list({
         page: subPage,
         limit: 15,
         onlySubcategories: true,
         parentId: selectedParentId ?? undefined,
-        search: subSearch.trim() || undefined,
+        search: debouncedSubSearch.trim() || undefined,
       }),
     enabled: activeTab === "subcategories",
   });
 
   const brandsTableQuery = useQuery({
-    queryKey: ["brands", "table", { brandPage, brandSearch }],
+    queryKey: ["brands", "table", { brandPage, brandSearch: debouncedBrandSearch }],
     queryFn: () =>
       brandsService.list({
         page: brandPage,
         limit: 15,
-        search: brandSearch.trim() || undefined,
+        search: debouncedBrandSearch.trim() || undefined,
       }),
     enabled: activeTab === "brands",
   });

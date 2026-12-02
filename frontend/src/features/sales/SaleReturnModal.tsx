@@ -28,6 +28,7 @@ export function SaleReturnModal({
 }: SaleReturnModalProps) {
   const queryClient = useQueryClient();
   const [pickedSaleId, setPickedSaleId] = useState("");
+  const [saleSearch, setSaleSearch] = useState("");
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("Customer return");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -35,11 +36,12 @@ export function SaleReturnModal({
   const activeSaleId = initialSaleId || pickedSaleId;
 
   const { data: recentSalesRes } = useQuery({
-    queryKey: ["return-picker-sales"],
+    queryKey: ["return-picker-sales", saleSearch],
     queryFn: () =>
       salesService.list({
         status: "COMPLETED",
-        limit: 50,
+        search: saleSearch || undefined,
+        limit: 100,
       }),
     enabled: open && !initialSaleId,
   });
@@ -133,6 +135,7 @@ export function SaleReturnModal({
             </label>
             <SearchableSelect
               value={pickedSaleId}
+              onSearchChange={setSaleSearch}
               onChange={(val) => {
                 setPickedSaleId(val);
                 setReturnQtys({});
