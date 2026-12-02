@@ -256,3 +256,74 @@ export const supplierPaymentsService = {
     return res.data;
   },
 };
+
+export const billSubmissionsService = {
+  async list(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    supplierId?: string;
+    status?: import("@/types/api").BillSubmissionStatus;
+    from?: string;
+    to?: string;
+  }) {
+    const res = await apiRequest<import("@/types/api").BillSubmissionListItem[]>(
+      "/api/v1/bill-submissions",
+      {
+        query: {
+          limit: 25,
+          ...params,
+        },
+      },
+    );
+    return res;
+  },
+
+  async create(payload: {
+    purchaseIds: string[];
+    submissionDate: string;
+    title?: string | null;
+    notes?: string | null;
+  }) {
+    const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
+      "/api/v1/bill-submissions",
+      {
+        method: "POST",
+        body: payload,
+      },
+    );
+    return res.data;
+  },
+
+  async getById(submissionId: string) {
+    const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
+      `/api/v1/bill-submissions/${submissionId}`,
+    );
+    return res.data;
+  },
+
+  async updateStatus(
+    submissionId: string,
+    status: "SUBMITTED" | "APPROVED" | "PAID",
+  ) {
+    const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
+      `/api/v1/bill-submissions/${submissionId}/status`,
+      {
+        method: "PATCH",
+        body: { status },
+      },
+    );
+    return res.data;
+  },
+
+  async void(submissionId: string, reason: string, password: string) {
+    const res = await apiRequest<import("@/types/api").BillSubmissionDetail>(
+      `/api/v1/bill-submissions/${submissionId}/void`,
+      {
+        method: "POST",
+        body: { reason, password },
+      },
+    );
+    return res.data;
+  },
+};

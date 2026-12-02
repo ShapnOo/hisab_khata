@@ -19,6 +19,7 @@ import { auditLogsRouter } from "./modules/audit-logs/audit.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { brandsRouter } from "./modules/brands/brands.routes.js";
 import { categoriesRouter } from "./modules/categories/categories.routes.js";
+import { billSubmissionsRouter } from "./modules/bill-submissions/billSubmissions.routes.js";
 import { customerPaymentsRouter } from "./modules/customer-payments/customerPayments.routes.js";
 import { customersRouter } from "./modules/customers/customers.routes.js";
 import { expensesRouter } from "./modules/expenses/expenses.routes.js";
@@ -58,6 +59,7 @@ export function createApp() {
   app.use("/api/v1/products", productsRouter);
   app.use("/api/v1/suppliers", suppliersRouter);
   app.use("/api/v1/purchases", purchasesRouter);
+  app.use("/api/v1/bill-submissions", billSubmissionsRouter);
   app.use("/api/v1/supplier-payments", supplierPaymentsRouter);
   app.use("/api/v1/customers", customersRouter);
   app.use("/api/v1/customer-payments", customerPaymentsRouter);

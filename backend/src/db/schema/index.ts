@@ -10,3 +10,4 @@ export * from "./sales.js";
 export * from "./payments.js";
 export * from "./stockMovements.js";
 export * from "./expenses.js";
+export * from "./billSubmissions.js";

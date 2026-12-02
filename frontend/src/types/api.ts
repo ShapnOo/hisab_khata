@@ -819,3 +819,98 @@ export interface GlobalSearchItem {
   badge?: string;
   href: string;
 }
+
+export type BillSubmissionStatus = "SUBMITTED" | "APPROVED" | "PAID" | "VOIDED";
+
+export interface BillSubmissionListItem {
+  id: string;
+  submissionNo: string;
+  submissionDate: string;
+  title: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  totalPurchaseCost: string;
+  totalOtherCost: string;
+  totalLandedCost: string;
+  expectedSingleSaleValue: string;
+  expectedBulkSaleValue: string;
+  estimatedProfit: string;
+  status: BillSubmissionStatus;
+  createdByName: string;
+  createdAt: string;
+  receiveCount: number;
+  attachmentCount: number;
+}
+
+export interface BillSubmissionLinkedPurchase {
+  id: string;
+  purchaseNo: string;
+  purchaseDate: string;
+  supplierId: string;
+  supplierName: string;
+  supplierInvoiceNo: string | null;
+  challanNo: string | null;
+  challanDate: string | null;
+  gatepassNo: string | null;
+  gatepassDate: string | null;
+  totalAmount: string;
+  otherCostAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
+}
+
+export interface BillSubmissionItem {
+  id: string;
+  purchaseId: string;
+  purchaseNo: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  unitLabel: string;
+  qty: string;
+  unitCost: string;
+  lineTotal: string;
+  singleSalePrice: string;
+  bulkSalePrice: string;
+  expectedSingleTotal: string;
+  expectedBulkTotal: string;
+  estimatedProfit: string;
+}
+
+export interface BillSubmissionAttachment {
+  id: string;
+  purchaseId: string;
+  purchaseNo: string;
+  supplierName: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  createdAt: string;
+}
+
+export interface BillSubmissionDetail {
+  id: string;
+  submissionNo: string;
+  submissionDate: string;
+  title: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  supplierCompany: string | null;
+  supplierPhone: string | null;
+  totalPurchaseCost: string;
+  totalOtherCost: string;
+  totalLandedCost: string;
+  expectedSingleSaleValue: string;
+  expectedBulkSaleValue: string;
+  estimatedProfit: string;
+  notes: string | null;
+  status: BillSubmissionStatus;
+  voidReason: string | null;
+  voidedAt: string | null;
+  createdByName: string;
+  createdAt: string;
+  purchases: BillSubmissionLinkedPurchase[];
+  items: BillSubmissionItem[];
+  attachments: BillSubmissionAttachment[];
+}

@@ -13,15 +13,81 @@ ROOT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 MODE="${1:-dev}"
+SUBMODE="${2:-}"
 
-if [[ "$MODE" != "dev" && "$MODE" != "start" ]]; then
-  echo "Usage: air [dev|start]"
+if [[ "$MODE" != "dev" && "$MODE" != "start" && "$MODE" != "build" ]]; then
+  echo "Usage: air [dev|start|build|build run]"
+  exit 1
+fi
+
+if [[ "$MODE" == "build" && -n "$SUBMODE" && "$SUBMODE" != "run" ]]; then
+  echo "Usage: air [dev|start|build|build run]"
   exit 1
 fi
 
 if [[ ! -d "$BACKEND_DIR" || ! -d "$FRONTEND_DIR" ]]; then
   echo "Error: Could not find backend/ and frontend/ in $ROOT_DIR"
   exit 1
+fi
+
+# Read configured ports
+BACKEND_PORT="4000"
+if [[ -f "$BACKEND_DIR/.env" ]]; then
+  ENV_PORT=$(grep -E '^PORT=' "$BACKEND_DIR/.env" | tail -n 1 | cut -d'=' -f2 | tr -d '[:space:]"' || true)
+  if [[ -n "$ENV_PORT" ]]; then
+    BACKEND_PORT="$ENV_PORT"
+  fi
+fi
+FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+
+# Detect LAN IP (macOS / Linux) without failing if offline
+LAN_IP=""
+if command -v ipconfig >/dev/null 2>&1; then
+  LAN_IP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
+elif command -v hostname >/dev/null 2>&1; then
+  LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+fi
+
+print_ports() {
+  echo "  Backend : http://localhost:${BACKEND_PORT}"
+  if [[ -n "$LAN_IP" ]]; then
+    echo "            http://${LAN_IP}:${BACKEND_PORT}"
+  fi
+  echo "  Frontend: http://localhost:${FRONTEND_PORT}"
+  if [[ -n "$LAN_IP" ]]; then
+    echo "            http://${LAN_IP}:${FRONTEND_PORT}"
+  fi
+}
+
+if [[ "$MODE" == "build" ]]; then
+  echo "Building Hisab Khata (backend & frontend)..."
+  print_ports
+  echo ""
+
+  echo "[1/2] Building backend..."
+  (
+    cd "$BACKEND_DIR"
+    npm run build 2>&1 | awk '{ print "[backend]  " $0; fflush() }'
+  )
+
+  echo ""
+  echo "[2/2] Building frontend..."
+  (
+    cd "$FRONTEND_DIR"
+    npm run build 2>&1 | awk '{ print "[frontend] " $0; fflush() }'
+  )
+
+  echo ""
+  echo "Build completed successfully!"
+  print_ports
+  if [[ "$SUBMODE" == "run" ]]; then
+    echo ""
+    echo "Starting production servers..."
+    MODE="start"
+  else
+    echo "Run 'air' for dev, 'air start' for production, or 'air build run' to build and start."
+    exit 0
+  fi
 fi
 
 BACKEND_PID=""
@@ -55,8 +121,7 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 echo "Starting Hisab Khata ($MODE)..."
-echo "  Backend : http://localhost:4000"
-echo "  Frontend: http://localhost:3000"
+print_ports
 echo "Press Ctrl+C to stop both."
 echo ""
 
@@ -68,7 +133,11 @@ BACKEND_PID=$!
 
 (
   cd "$FRONTEND_DIR"
-  npm run "$MODE" 2>&1 | awk '{ print "[frontend] " $0; fflush() }'
+  if [[ "$MODE" == "start" ]]; then
+    npx next start -p "$FRONTEND_PORT" 2>&1 | awk '{ print "[frontend] " $0; fflush() }'
+  else
+    npx next dev --webpack -p "$FRONTEND_PORT" 2>&1 | awk '{ print "[frontend] " $0; fflush() }'
+  fi
 ) &
 FRONTEND_PID=$!
 
