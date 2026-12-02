@@ -183,8 +183,8 @@ export function MultiReceivePayModal({
   };
 
   const payMutation = useMutation({
-    mutationFn: () =>
-      supplierPaymentsService.create(
+    mutationFn: async () => {
+      const payment = await supplierPaymentsService.create(
         {
           supplierId,
           paymentMethod,
@@ -196,11 +196,27 @@ export function MultiReceivePayModal({
           })),
         },
         idempotencyKey,
-      ),
+      );
+
+      if (pendingFiles.length > 0) {
+        try {
+          const uploaded = await supplierPaymentsService.addAttachments(payment.id, pendingFiles);
+          return { ...payment, attachments: uploaded };
+        } catch (attErr) {
+          toast.warning(
+            attErr instanceof ApiClientError
+              ? `Payment saved, but attachment upload failed: ${attErr.message}`
+              : "Payment saved, but attachment upload failed",
+          );
+        }
+      }
+      return payment;
+    },
     onSuccess: (payment) => {
       toast.success(
         `Voucher ${payment.voucherNo} saved (${payment.allocations.length} receive${payment.allocations.length > 1 ? "s" : ""})`,
       );
+      setPendingFiles([]);
       void queryClient.invalidateQueries({ queryKey: ["supplier-payments"] });
       void queryClient.invalidateQueries({ queryKey: ["purchases"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
@@ -483,6 +499,71 @@ export function MultiReceivePayModal({
               className="min-h-9"
             />
           </FieldWrapper>
+        </div>
+
+        {/* Multi-file Payment Slip / Receipt Attachments */}
+        <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Paperclip className="size-3.5 text-primary" />
+              Payment Attachments (Multiple — Bank Slip, bKash/Nagad Screenshot, Cheque, PDF)
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="size-3" />
+              Add Files
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              className="hidden"
+              onChange={(e) => {
+                const chosen = Array.from(e.target.files ?? []);
+                if (chosen.length > 0) {
+                  setPendingFiles((prev) => [...prev, ...chosen]);
+                }
+                e.target.value = "";
+              }}
+            />
+          </div>
+
+          {pendingFiles.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {pendingFiles.map((file, idx) => (
+                <div
+                  key={`${file.name}-${idx}`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px]"
+                >
+                  <span className="max-w-[180px] truncate font-medium text-foreground">
+                    {file.name}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {(file.size / 1024).toFixed(0)} KB
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label={`Remove ${file.name}`}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              Optional: Attach one or multiple payment slips, screenshots, or PDFs.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">

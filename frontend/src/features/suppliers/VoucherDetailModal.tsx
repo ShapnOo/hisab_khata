@@ -2,7 +2,18 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, EyeOff, FileDown, Lock, Printer } from "lucide-react";
+import {
+  Ban,
+  Download,
+  Eye,
+  EyeOff,
+  FileDown,
+  FileText,
+  Image as ImageIcon,
+  Lock,
+  Paperclip,
+  Printer,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Textarea } from "@/components/ui/FormField";
@@ -181,6 +192,52 @@ export function VoucherDetailModal({
               leftSignatureLabel="Supplier Signature"
               rightSignatureLabel="Authorized Signature"
             />
+
+            {detail.attachments && detail.attachments.length > 0 && (
+              <div className="no-print space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Paperclip className="size-3.5 text-primary" />
+                  Payment Attachments ({detail.attachments.length})
+                </p>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {detail.attachments.map((att) => {
+                    const url = supplierPaymentsService.getAttachmentUrl(detail.id, att.id);
+                    const isImage = att.mimeType.startsWith("image/");
+                    return (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card p-2 text-xs"
+                      >
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex min-w-0 items-center gap-2 hover:underline"
+                        >
+                          {isImage ? (
+                            <ImageIcon className="size-4 shrink-0 text-primary" />
+                          ) : (
+                            <FileText className="size-4 shrink-0 text-primary" />
+                          )}
+                          <span className="truncate font-medium text-foreground">
+                            {att.originalFilename}
+                          </span>
+                        </a>
+                        <a
+                          href={`${url}?download=1`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                        >
+                          <Download className="size-3" />
+                          Download
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="no-print flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-border">
               {canVoid && detail.status === "COMPLETED" ? (
