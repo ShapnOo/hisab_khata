@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, generateUUID } from "@/lib/utils";
 import { supplierPaymentsService, suppliersService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { PaymentMethod, SupplierPaymentDetail } from "@/types/api";
@@ -51,7 +51,7 @@ export function MultiReceivePayModal({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [referenceNo, setReferenceNo] = useState("");
   const [notes, setNotes] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUUID());
 
   const suppliersQuery = useQuery({
     queryKey: ["suppliers", "active-select", supplierSearch],
@@ -124,7 +124,7 @@ export function MultiReceivePayModal({
   const rotateKeyAndSetOverrides = (
     updater: (prev: Record<string, RowOverride>) => Record<string, RowOverride>,
   ) => {
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateUUID());
     setOverrides(updater);
   };
 
@@ -207,7 +207,7 @@ export function MultiReceivePayModal({
       onClose();
     },
     onError: (err) => {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(generateUUID());
       toast.error(err instanceof ApiClientError ? err.message : "Failed to save payment voucher");
     },
   });
@@ -248,7 +248,7 @@ export function MultiReceivePayModal({
                 setSupplierId(nextId);
                 setOverrides({});
                 setLumpSumInput("");
-                setIdempotencyKey(crypto.randomUUID());
+                setIdempotencyKey(generateUUID());
               }}
               placeholder="Select supplier to pay..."
               searchPlaceholder="Search supplier name or phone..."

@@ -2,12 +2,12 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban } from "lucide-react";
+import { Ban, Eye, EyeOff, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { FieldWrapper, Textarea } from "@/components/ui/FormField";
+import { FieldWrapper, Input, Textarea } from "@/components/ui/FormField";
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
@@ -31,6 +31,9 @@ export function CustomerReceiptModal({
   const queryClient = useQueryClient();
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
+  const [voidPassword, setVoidPassword] = useState("");
+  const [showVoidPassword, setShowVoidPassword] = useState(false);
+  const [voidError, setVoidError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ["customer-payment-detail", paymentId],
@@ -39,18 +42,23 @@ export function CustomerReceiptModal({
   });
 
   const voidMutation = useMutation({
-    mutationFn: () => customerPaymentsService.void(paymentId!, voidReason.trim()),
+    mutationFn: () =>
+      customerPaymentsService.void(paymentId!, voidReason.trim(), voidPassword),
     onSuccess: (updated) => {
       toast.success(`Receipt ${updated.receiptNo} voided and customer due restored`);
       setVoidDialogOpen(false);
       setVoidReason("");
+      setVoidPassword("");
+      setVoidError(null);
       void queryClient.invalidateQueries({ queryKey: ["customer-payments"] });
       void queryClient.invalidateQueries({ queryKey: ["customer-payment-detail", paymentId] });
       void queryClient.invalidateQueries({ queryKey: ["customers"] });
       void queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
     },
     onError: (err) => {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to void receipt");
+      const msg = err instanceof ApiClientError ? err.message : "Failed to void receipt";
+      setVoidError(msg);
+      toast.error(msg);
     },
   });
 
@@ -223,10 +231,24 @@ export function CustomerReceiptModal({
                 toast.error("Please enter at least 3 characters for void reason");
                 return;
               }
+              if (!voidPassword) {
+                setVoidError("Please enter your account password to confirm.");
+                return;
+              }
+              setVoidError(null);
               voidMutation.mutate();
             }}
             className="space-y-3.5 text-xs"
           >
+            {voidError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive"
+              >
+                {voidError}
+              </div>
+            )}
+
             <FieldWrapper label="Reason for Voiding" htmlFor="void-receipt-reason" required>
               <Textarea
                 id="void-receipt-reason"
@@ -239,8 +261,42 @@ export function CustomerReceiptModal({
               />
             </FieldWrapper>
 
+            <FieldWrapper label="Account Password" htmlFor="void-receipt-password" required>
+              <Input
+                id="void-receipt-password"
+                type={showVoidPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={voidPassword}
+                onChange={(e) => setVoidPassword(e.target.value)}
+                placeholder="Enter your account password to confirm"
+                leftIcon={<Lock className="size-3.5" />}
+                rightSlot={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="size-7 p-0"
+                    onClick={() => setShowVoidPassword((v) => !v)}
+                    aria-label={showVoidPassword ? "Hide password" : "Show password"}
+                  >
+                    {showVoidPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  </Button>
+                }
+              />
+            </FieldWrapper>
+
             <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setVoidDialogOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setVoidDialogOpen(false);
+                  setVoidPassword("");
+                  setVoidError(null);
+                }}
+              >
                 Cancel
               </Button>
               <Button type="submit" variant="destructive" size="sm" loading={voidMutation.isPending}>

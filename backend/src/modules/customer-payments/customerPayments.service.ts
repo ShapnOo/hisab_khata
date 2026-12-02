@@ -5,8 +5,10 @@ import { db } from "../../config/database.js";
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
 } from "../../common/errors/AppError.js";
+import { verifyPassword } from "../../common/utils/crypto.js";
 import { dec, toMoneyString } from "../../common/utils/decimal.js";
 import { buildPaginationMeta } from "../../common/utils/pagination.js";
 import {
@@ -378,6 +380,18 @@ export async function voidCustomerPayment(
   input: VoidCustomerPaymentInput,
   req: Request,
 ) {
+  const [actor] = await db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, req.auth!.userId))
+    .limit(1);
+  if (!actor || !(await verifyPassword(actor.passwordHash, input.password))) {
+    throw new ForbiddenError(
+      "Incorrect account password. Payment cannot be voided.",
+      "INVALID_PASSWORD",
+    );
+  }
+
   await db.transaction(async (tx) => {
     const payRes = await tx.execute(
       sql`SELECT id, receipt_no, customer_id, sale_id, amount, status FROM customer_payments WHERE id = ${paymentId} FOR UPDATE`,

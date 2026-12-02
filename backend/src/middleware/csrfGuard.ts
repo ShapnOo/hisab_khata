@@ -35,7 +35,8 @@ export function csrfGuardMiddleware(req: Request, _res: Response, next: NextFunc
     return;
   }
 
-  if (!hasAuthCookie) {
+  // Login is protected by Origin verification above; do not block if a stale auth cookie exists without X-CSRF-Token
+  if (req.path === "/api/v1/auth/login" || !hasAuthCookie) {
     next();
     return;
   }

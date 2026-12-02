@@ -72,6 +72,6 @@ export const env = {
   isProduction: data.NODE_ENV === "production",
   isTest: data.NODE_ENV === "test",
   allowedOrigins: data.CORS_ALLOWED_ORIGINS.split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean),
 };

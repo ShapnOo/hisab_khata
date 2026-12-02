@@ -8,6 +8,7 @@ import type {
   SupplierPaymentListItem,
   SupplierRecord,
 } from "@/types/api";
+import { generateUUID } from "@/lib/utils";
 import { apiRequest } from "./apiClient";
 
 export const suppliersService = {
@@ -181,7 +182,7 @@ export const purchasesService = {
     const res = await apiRequest<PurchaseDetail>(`/api/v1/purchases/${purchaseId}/return`, {
       method: "POST",
       body: payload,
-      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
+      idempotencyKey: idempotencyKey ?? generateUUID(),
     });
     return res.data;
   },
@@ -240,12 +241,12 @@ export const supplierPaymentsService = {
     return res.data;
   },
 
-  async void(paymentId: string, reason: string) {
+  async void(paymentId: string, reason: string, password: string) {
     const res = await apiRequest<SupplierPaymentDetail>(
       `/api/v1/supplier-payments/${paymentId}/void`,
       {
         method: "POST",
-        body: { reason },
+        body: { reason, password },
       },
     );
     return res.data;

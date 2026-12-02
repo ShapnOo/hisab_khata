@@ -49,6 +49,7 @@ export const createSupplierPaymentSchema = z
 export const voidSupplierPaymentSchema = z
   .object({
     reason: z.string().trim().min(3, "Void reason must be at least 3 characters").max(500),
+    password: z.string().min(1, "Account password is required").max(200),
   })
   .strict();
 

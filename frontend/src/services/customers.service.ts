@@ -125,12 +125,12 @@ export const customerPaymentsService = {
     return res.data;
   },
 
-  async void(paymentId: string, reason: string) {
+  async void(paymentId: string, reason: string, password: string) {
     const res = await apiRequest<CustomerPaymentDetail>(
       `/api/v1/customer-payments/${paymentId}/void`,
       {
         method: "POST",
-        body: { reason },
+        body: { reason, password },
       },
     );
     return res.data;

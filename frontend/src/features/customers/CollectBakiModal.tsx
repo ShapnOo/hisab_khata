@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { FieldWrapper, Input, Select, Textarea } from "@/components/ui/FormField";
 import { NativeModal } from "@/components/shared/NativeModal";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, generateUUID } from "@/lib/utils";
 import { customerPaymentsService, customersService } from "@/services";
 import { ApiClientError } from "@/services/apiClient";
 import type { CustomerPaymentDetail, PaymentMethod } from "@/types/api";
@@ -51,7 +51,7 @@ export function CollectBakiModal({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [referenceNo, setReferenceNo] = useState("");
   const [notes, setNotes] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUUID());
 
   const customersQuery = useQuery({
     queryKey: ["customers", "baki-collect-select", customerSearch],
@@ -132,7 +132,7 @@ export function CollectBakiModal({
   const rotateAndUpdateOverrides = (
     updater: (prev: Record<string, RowOverride>) => Record<string, RowOverride>,
   ) => {
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateUUID());
     setOverrides(updater);
   };
 
@@ -161,7 +161,7 @@ export function CollectBakiModal({
       onClose();
     },
     onError: (err) => {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(generateUUID());
       toast.error(err instanceof ApiClientError ? err.message : "Failed to collect Baki");
     },
   });
@@ -198,7 +198,7 @@ export function CollectBakiModal({
                 setCustomerId(nextId);
                 setGeneralOverride(null);
                 setOverrides({});
-                setIdempotencyKey(crypto.randomUUID());
+                setIdempotencyKey(generateUUID());
               }}
               placeholder="Select customer..."
               searchPlaceholder="Search customer name or phone..."
@@ -241,7 +241,7 @@ export function CollectBakiModal({
                       variant="outline"
                       size="xs"
                       onClick={() => {
-                        setIdempotencyKey(crypto.randomUUID());
+                        setIdempotencyKey(generateUUID());
                         setGeneralOverride((unallocatedDue * 0.5).toFixed(2));
                       }}
                     >
@@ -252,7 +252,7 @@ export function CollectBakiModal({
                       variant="soft"
                       size="xs"
                       onClick={() => {
-                        setIdempotencyKey(crypto.randomUUID());
+                        setIdempotencyKey(generateUUID());
                         setGeneralOverride(unallocatedDue.toFixed(2));
                       }}
                     >
@@ -264,7 +264,7 @@ export function CollectBakiModal({
                       variant="ghost"
                       size="xs"
                       onClick={() => {
-                        setIdempotencyKey(crypto.randomUUID());
+                        setIdempotencyKey(generateUUID());
                         setGeneralOverride("0");
                       }}
                     >
@@ -292,7 +292,7 @@ export function CollectBakiModal({
                     max={unallocatedDue}
                     value={generalAmountStr}
                     onChange={(e) => {
-                      setIdempotencyKey(crypto.randomUUID());
+                      setIdempotencyKey(generateUUID());
                       setGeneralOverride(e.target.value);
                     }}
                     className="text-right tabular-nums font-bold"

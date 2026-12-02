@@ -24,7 +24,7 @@ import {
 } from "@/features/purchases/StockInFormParts";
 import { SupplierFormModal, type SaveSupplierPayload } from "@/features/suppliers/SupplierModals";
 import { useAuth } from "@/hooks/useAuth";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, generateUUID } from "@/lib/utils";
 import {
   brandsService,
   categoriesService,
@@ -74,7 +74,7 @@ export default function NewPurchasePage() {
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [paymentReferenceNo, setPaymentReferenceNo] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUUID());
 
   const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
   const [quickProductTargetRowKey, setQuickProductTargetRowKey] = useState<string | null>(null);
@@ -248,13 +248,13 @@ export default function NewPurchasePage() {
       router.push("/purchases");
     },
     onError: (err) => {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(generateUUID());
       toast.error(err instanceof ApiClientError ? err.message : "Failed to save stock-in");
     },
   });
 
   const handleRowChange = (rowKey: string, patch: Partial<DraftPurchaseLine>) => {
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateUUID());
     setLines((prev) =>
       prev.map((row) => {
         if (row.rowKey !== rowKey) return row;
@@ -286,7 +286,7 @@ export default function NewPurchasePage() {
       setQuickProductTargetRowKey(emptyRow.rowKey);
       return;
     }
-    const newRowKey = `row-${crypto.randomUUID()}`;
+    const newRowKey = `row-${generateUUID()}`;
     setLines((prev) => [
       ...prev,
       {
@@ -383,7 +383,7 @@ export default function NewPurchasePage() {
                   value={supplierId}
                   onChange={(val) => {
                     setSupplierId(val);
-                    setIdempotencyKey(crypto.randomUUID());
+                    setIdempotencyKey(generateUUID());
                   }}
                   placeholder="Select supplier..."
                   searchPlaceholder="Search supplier..."
@@ -397,7 +397,7 @@ export default function NewPurchasePage() {
                   value={purchaseDate}
                   onChange={(val) => {
                     setPurchaseDate(val);
-                    setIdempotencyKey(crypto.randomUUID());
+                    setIdempotencyKey(generateUUID());
                   }}
                 />
               </FieldWrapper>
@@ -424,7 +424,7 @@ export default function NewPurchasePage() {
                   value={otherCostAmount}
                   onChange={(e) => {
                     setOtherCostAmount(e.target.value);
-                    setIdempotencyKey(crypto.randomUUID());
+                    setIdempotencyKey(generateUUID());
                   }}
                   placeholder="0.00"
                 />
@@ -461,7 +461,7 @@ export default function NewPurchasePage() {
               setLines((prev) => [
                 ...prev,
                 {
-                  rowKey: `row-${crypto.randomUUID()}`,
+                  rowKey: `row-${generateUUID()}`,
                   productId: "",
                   qty: "1",
                   unitCost: "",
@@ -483,11 +483,11 @@ export default function NewPurchasePage() {
           <PurchaseAttachmentsCard
             files={files}
             onAddFiles={(incoming) => {
-              setIdempotencyKey(crypto.randomUUID());
+              setIdempotencyKey(generateUUID());
               setFiles((prev) => [...prev, ...incoming]);
             }}
             onRemoveFile={(index) => {
-              setIdempotencyKey(crypto.randomUUID());
+              setIdempotencyKey(generateUUID());
               setFiles((prev) => prev.filter((_, idx) => idx !== index));
             }}
           />
@@ -500,7 +500,7 @@ export default function NewPurchasePage() {
             isSubmitting={createPurchaseMutation.isPending}
             canSubmit={Boolean(supplierId) && lines.some((l) => Boolean(l.productId))}
             onPaidAmountChange={(val) => {
-              setIdempotencyKey(crypto.randomUUID());
+              setIdempotencyKey(generateUUID());
               setPaidAmount(val);
             }}
             onMethodChange={setPaymentMethod}

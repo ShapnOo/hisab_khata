@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
 
 const apiInternalUrl = process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000";
+const isProd = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  allowedDevOrigins: ["localhost", "127.0.0.1", "10.81.100.190"],
   images: {
     unoptimized: true,
   },
@@ -24,10 +26,14 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" },
-          {
-            key: "Strict-Transport-Security",
-            value: "max-age=31536000; includeSubDomains",
-          },
+          ...(isProd
+            ? [
+                {
+                  key: "Strict-Transport-Security",
+                  value: "max-age=31536000; includeSubDomains",
+                },
+              ]
+            : []),
           {
             key: "Content-Security-Policy",
             value:

@@ -245,11 +245,18 @@ describe("Slice 3 Integration: Multi-Item Stock-In, Attachment Security & Multi-
     expect(ledgerRes.body.data.unpaidReceives.length).toBe(1);
     expect(ledgerRes.body.data.unpaidReceives[0].dueAmount).toBe("200.00");
 
-    // 8. Void the Multi-Receive payment voucher -> restores both receives and payable to 1500.00
+    // 8. Void the Multi-Receive payment voucher -> requires valid password, restores both receives and payable to 1500.00
+    const badPwdVoid = await request(app)
+      .post(`/api/v1/supplier-payments/${paymentId}/void`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ reason: "Entered wrong bKash reference", password: "WrongPassword#1" });
+    expect(badPwdVoid.status).toBe(403);
+    expect(badPwdVoid.body.error.code).toBe("INVALID_PASSWORD");
+
     const voidPayRes = await request(app)
       .post(`/api/v1/supplier-payments/${paymentId}/void`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ reason: "Entered wrong bKash reference" });
+      .send({ reason: "Entered wrong bKash reference", password: ownerPassword });
     expect(voidPayRes.status).toBe(200);
     expect(voidPayRes.body.data.status).toBe("VOIDED");
 

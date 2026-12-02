@@ -177,17 +177,24 @@ describe("Slice 4 Integration: Customers, Credit Limits & Baki Collection Receip
       .send({ customerId, paymentMethod: "CASH", generalAmount: 3500 });
     expect(overCollect.status).toBe(400);
 
-    // 5. Staff cannot void receipt (403); Owner voids and restores due to 5000.00
+    // 5. Staff cannot void receipt (403); Owner with wrong password rejected (403); Owner with valid password voids and restores due to 5000.00
     const staffVoid = await request(app)
       .post(`/api/v1/customer-payments/${paymentId}/void`)
       .set("Authorization", `Bearer ${staffToken}`)
-      .send({ reason: "Unauthorized attempt" });
+      .send({ reason: "Unauthorized attempt", password: "StaffPass#2026!" });
     expect(staffVoid.status).toBe(403);
+
+    const badPwdVoid = await request(app)
+      .post(`/api/v1/customer-payments/${paymentId}/void`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ reason: "Wrong bKash reference entered", password: "WrongPassword#1" });
+    expect(badPwdVoid.status).toBe(403);
+    expect(badPwdVoid.body.error.code).toBe("INVALID_PASSWORD");
 
     const ownerVoid = await request(app)
       .post(`/api/v1/customer-payments/${paymentId}/void`)
       .set("Authorization", `Bearer ${ownerToken}`)
-      .send({ reason: "Wrong bKash reference entered" });
+      .send({ reason: "Wrong bKash reference entered", password: ownerPassword });
     expect(ownerVoid.status).toBe(200);
     expect(ownerVoid.body.data.status).toBe("VOIDED");
 

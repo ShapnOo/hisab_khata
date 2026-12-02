@@ -9,6 +9,7 @@ import type {
   SalePaymentStatus,
   SaleStatus,
 } from "@/types/api";
+import { generateUUID } from "@/lib/utils";
 import { apiRequest } from "./apiClient";
 
 export const salesService = {
@@ -72,7 +73,7 @@ export const salesService = {
     const res = await apiRequest<SaleDetail>(`/api/v1/sales/${saleId}/return`, {
       method: "POST",
       body: payload,
-      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
+      idempotencyKey: idempotencyKey ?? generateUUID(),
     });
     return res.data;
   },

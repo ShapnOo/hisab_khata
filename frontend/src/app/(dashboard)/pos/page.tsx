@@ -24,7 +24,7 @@ import { SaleInvoiceModal } from "@/features/sales/SaleInvoiceModal";
 import { SaleReturnModal } from "@/features/sales/SaleReturnModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, generateUUID } from "@/lib/utils";
 import { ApiClientError } from "@/services/apiClient";
 import {
   categoriesService,
@@ -60,7 +60,7 @@ export default function PosPage() {
   const [notes, setNotes] = useState("");
   const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUUID());
 
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [createdSaleId, setCreatedSaleId] = useState<string | null>(null);
@@ -287,7 +287,7 @@ export default function PosPage() {
       setReferenceNo("");
       setNotes("");
       setOverrideCreditLimit(false);
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(generateUUID());
       setCreatedSaleId(sale.id);
       toast.success(`Invoice ${sale.invoiceNo} completed`);
       await Promise.all([
