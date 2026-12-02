@@ -73,35 +73,41 @@ export function CategoryFormModal({
             ? "Add New Subcategory"
             : "Add New Category"
       }
-      subtitle="Leave parent empty for a Main Category, or choose a Parent Category for a Subcategory"
+      subtitle={
+        editingCategory || defaultParentId
+          ? "Update category details or parent assignment"
+          : "Create a new product category"
+      }
       maxWidthClass="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-        <FieldWrapper
-          label="Category Type / Parent"
-          htmlFor="cat-parent"
-          hint={
-            hasChildren
-              ? "Cannot move under a parent while this category has subcategories."
-              : undefined
-          }
-        >
-          <Select
-            id="cat-parent"
-            disabled={hasChildren}
-            value={parentId}
-            onChange={(e) => setParentId(e.target.value)}
+        {(editingCategory || defaultParentId) && (
+          <FieldWrapper
+            label="Parent Category"
+            htmlFor="cat-parent"
+            hint={
+              hasChildren
+                ? "Cannot move under a parent while this category has subcategories."
+                : undefined
+            }
           >
-            <option value="">Main Category (Top-Level)</option>
-            {parentCategories
-              .filter((p) => p.id !== editingCategory?.id)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  Subcategory of: {p.name}
-                </option>
-              ))}
-          </Select>
-        </FieldWrapper>
+            <Select
+              id="cat-parent"
+              disabled={hasChildren}
+              value={parentId}
+              onChange={(e) => setParentId(e.target.value)}
+            >
+              <option value="">Main Category (Top-Level)</option>
+              {parentCategories
+                .filter((p) => p.id !== editingCategory?.id)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Subcategory of: {p.name}
+                  </option>
+                ))}
+            </Select>
+          </FieldWrapper>
+        )}
 
         <FieldWrapper
           label={isSubcategory ? "Subcategory Name" : "Category Name"}

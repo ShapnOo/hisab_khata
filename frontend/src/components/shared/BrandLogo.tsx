@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 export interface BrandLogoProps {
   variant?: "full" | "mark";
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   className?: string;
   showTagline?: boolean;
 }
@@ -17,7 +17,7 @@ export function BrandLogo({
   className,
 }: BrandLogoProps) {
   if (variant === "mark") {
-    const px = size === "sm" ? 32 : size === "lg" ? 48 : 40;
+    const px = size === "sm" ? 32 : size === "xl" ? 56 : size === "lg" ? 48 : 40;
     return (
       <div
         className={cn(
@@ -38,7 +38,8 @@ export function BrandLogo({
     );
   }
 
-  const heightClass = size === "sm" ? "h-8" : size === "lg" ? "h-12" : "h-10";
+  const heightClass =
+    size === "sm" ? "h-8" : size === "xl" ? "h-16" : size === "lg" ? "h-12" : "h-10";
 
   return (
     <div className={cn("inline-flex flex-col items-start gap-1", className)}>

@@ -197,8 +197,15 @@ export function AppSidebar({
                 ].join(" ")}
               >
                 {allowedSubs.map((sub) => {
-                  const isSubActive =
+                  const matches =
                     pathname === sub.href || pathname.startsWith(`${sub.href}/`);
+                  const hasMoreSpecificMatch = allowedSubs.some(
+                    (other) =>
+                      other.href !== sub.href &&
+                      other.href.length > sub.href.length &&
+                      (pathname === other.href || pathname.startsWith(`${other.href}/`)),
+                  );
+                  const isSubActive = matches && !hasMoreSpecificMatch;
                   return (
                     <Link
                       key={sub.href}

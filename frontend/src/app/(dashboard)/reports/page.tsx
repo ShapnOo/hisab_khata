@@ -68,7 +68,9 @@ export default function ReportsPage() {
   const [toDate, setToDate] = useState("");
   const [saleMode, setSaleMode] = useState<SaleMode | "">("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [selectedSupplierId, setSelectedSupplierId] = useState("");
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(null);
@@ -101,8 +103,12 @@ export default function ReportsPage() {
   });
 
   const customersQuery = useQuery({
-    queryKey: ["report-customers-list"],
-    queryFn: () => customersService.list({ limit: 200 }),
+    queryKey: ["report-customers-list", customerSearch],
+    queryFn: () =>
+      customersService.list({
+        limit: 100,
+        search: customerSearch.trim() || undefined,
+      }),
     enabled: canViewProfit && activeTab === "customer_statement",
   });
 
@@ -119,8 +125,12 @@ export default function ReportsPage() {
   });
 
   const suppliersQuery = useQuery({
-    queryKey: ["report-suppliers-list"],
-    queryFn: () => suppliersService.list({ limit: 200 }),
+    queryKey: ["report-suppliers-list", supplierSearch],
+    queryFn: () =>
+      suppliersService.list({
+        limit: 100,
+        search: supplierSearch.trim() || undefined,
+      }),
     enabled: canViewProfit && activeTab === "supplier_statement",
   });
 
@@ -321,6 +331,7 @@ export default function ReportsPage() {
                 options={customerOptions}
                 value={selectedCustomerId}
                 onChange={setSelectedCustomerId}
+                onSearchChange={setCustomerSearch}
                 placeholder="All Customers (Summary)"
                 searchPlaceholder="Search customer name or phone..."
                 ariaLabel="Filter by customer"
@@ -333,6 +344,7 @@ export default function ReportsPage() {
                 options={supplierOptions}
                 value={selectedSupplierId}
                 onChange={setSelectedSupplierId}
+                onSearchChange={setSupplierSearch}
                 placeholder="All Suppliers (Summary)"
                 searchPlaceholder="Search supplier name or phone..."
                 ariaLabel="Filter by supplier"

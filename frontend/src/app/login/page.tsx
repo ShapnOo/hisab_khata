@@ -228,8 +228,8 @@ export default function LoginPage() {
 
         {/* Right Sign-In Form Panel */}
         <div className="lg:col-span-7 p-7 sm:p-10 lg:p-12 flex flex-col justify-center">
-          <div className="mb-6">
-            <BrandLogo variant="full" size="lg" showTagline />
+          <div className="mb-6 flex justify-center">
+            <BrandLogo variant="full" size="xl" showTagline />
           </div>
 
           <div className="mb-6">

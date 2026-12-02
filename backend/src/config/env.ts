@@ -13,7 +13,7 @@ const envSchema = z.object({
     .min(32, "JWT_ACCESS_SECRET must be at least 32 characters for HS256 cryptographic strength"),
   JWT_ISSUER: z.string().min(1).default("hisab-khata-api"),
   JWT_AUDIENCE: z.string().min(1).default("hisab-khata-clients"),
-  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(3600),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
 
   COOKIE_SECURE: z
